@@ -63,14 +63,21 @@ test("Horizontal and vertical beamwidths act in their own plane", () => {
   near(loss({}, 5), 3);
   near(loss({ tilt: 5 }), 3);
   near(loss({ tilt: 5 }, 5), 0);
-  near(loss({ azimuth: 60 }, -5), 6);
+  near(loss({ azimuth: 60 }, -5), 3 * Math.cos((5 * Math.PI) / 180) ** 2 + 3);
   assert.equal(loss({ azimuth: 270 }), 30);
   // No roll-off in a plane with 0.
   near(loss({ beamH: 0, azimuth: 0 }), 0);
   near(loss({ beamH: 0, azimuth: 0 }, 5), 3);
   near(loss({ beamV: 0 }, 60), 0);
-  near(loss({ beamV: 0, azimuth: 120 }, 5), 3);
+  near(loss({ beamV: 0, azimuth: 120 }, 5), 3 * Math.cos((5 * Math.PI) / 180) ** 2);
   assert.equal(loss({ beamH: 0, beamV: 0, azimuth: 0 }, 80), 0);
+  // No jump where a target ahead passes 90 degrees from a tilted peak.
+  for (const beamV of [0, 180])
+    for (let el = -90; el < 90; el++) {
+      const wide = { beamV, tilt: 20 };
+      near(loss(wide, el), loss(wide, el + 1), 1.5);
+    }
+  assert.ok(loss({ beamV: 0, tilt: 20 }, -71) < 0.1);
   // Across north, and tilted down in front is up behind.
   near(beamLoss({ ...s, azimuth: 330 }, { lat: 1, lon: 0 }, 0), 3);
   near(loss({ beamH: 0, tilt: -5, azimuth: 270 }, 5), 0);

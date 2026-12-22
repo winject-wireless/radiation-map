@@ -87,7 +87,9 @@ export function aim(s, z, peer, k) {
 }
 // Pattern loss in dB of antenna a, with its peak at `peak`, towards b. beamH and beamV are
 // full half-power widths in degrees in the horizontal and vertical plane of the antenna, 0
-// for no roll-off in that plane. The whole pattern tilts with the antenna.
+// for no roll-off in that plane. The whole pattern tilts with the antenna. Horizontal angles
+// shrink with the cosine of the vertical one, like distances between meridians, so the loss
+// does not jump where a direction passes straight above or below the antenna.
 export function beamLoss(a, b, elevationAngle, peak = a) {
   if (!a.beamH && !a.beamV) return 0;
   const az = rad(bearing(a, b) - peak.azimuth),
@@ -96,8 +98,10 @@ export function beamLoss(a, b, elevationAngle, peak = a) {
     ahead = Math.cos(el) * Math.cos(az),
     up = Math.sin(el),
     side = Math.cos(el) * Math.sin(az);
-  const h = deg(Math.atan2(side, ahead * Math.cos(tilt) + up * Math.sin(tilt))),
-    v = deg(Math.asin(clamp(up * Math.cos(tilt) - ahead * Math.sin(tilt), -1, 1)));
+  const forward = ahead * Math.cos(tilt) + up * Math.sin(tilt),
+    level = Math.hypot(side, forward), // cosine of the vertical angle
+    v = deg(Math.atan2(up * Math.cos(tilt) - ahead * Math.sin(tilt), level)),
+    h = deg(Math.atan2(side, forward)) * level;
   const part = (angle, width) => (width ? 12 * (angle / width) ** 2 : 0);
   return Math.min(30, part(h, a.beamH) + part(v, a.beamV));
 }

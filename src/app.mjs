@@ -160,7 +160,8 @@ async function radio(i, j) {
   const target = followed(i),
     both = stations[i].followAxes === "both",
     s = { ...stations[i], freq: frequency(), track: null };
-  if (target < 0) return s;
+  // Without a beam the direction has no effect, so the elevation there is not needed.
+  if (target < 0 || !(s.beamH || s.beamV)) return s;
   s.track = { both, at: null };
   if (target === j) return s;
   const at = { ...stations[target] },
