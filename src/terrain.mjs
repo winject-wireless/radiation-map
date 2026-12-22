@@ -1,4 +1,4 @@
-import {rad,clamp} from './rf.mjs?v=smart-1';
+import {rad,clamp} from './rf.mjs?v=budget-1';
 // MAX bounds the shared cache. JOB_MAX bounds one job, about 1 MB per tile.
 const Z=12,N=2**Z,T=512,MAX=48,JOB_MAX=128;
 export const TILE_ENDPOINT='https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';

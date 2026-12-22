@@ -87,6 +87,14 @@ export function beamLoss(a, b, elevationAngle) {
   );
   return Math.min(30, 12 * (angle / a.beam) ** 2);
 }
+// Radiated power towards the antenna peak, in dBm.
+export function eirp(s) {
+  return s.txPower + s.txGain;
+}
+// Gain in dB from the air to the receiver input: antenna, then LNA.
+export function receiveGain(s) {
+  return s.rxGain + s.lnaGain;
+}
 function geometry(profile, a, b, k) {
   const d = profile.at(-1).d;
   const zA = altitude(a, profile[0].h),
@@ -131,7 +139,7 @@ function oneWay(g, a, b, model, k, reverse) {
   const el = elevation(end - start, g.d, k);
   const pattern =
     beamLoss(a, b, el) + beamLoss(b, a, elevation(start - end, g.d, k));
-  const rx = a.eirp - loss - pattern;
+  const rx = eirp(a) - loss - pattern + receiveGain(b);
   return {
     rx,
     pattern,

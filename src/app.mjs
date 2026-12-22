@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=smart-1";
+} from "./coverage-map.mjs?v=budget-1";
 import {
   metaTile,
   registerOverlays,
@@ -12,14 +12,14 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=smart-1";
+} from "./overlays.mjs?v=budget-1";
 import {
   Obstacles,
   loadCanopy,
   obstructionSampler,
-} from "./obstacles.mjs?v=smart-1";
+} from "./obstacles.mjs?v=budget-1";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=smart-1";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=budget-1";
 import {
   R,
   C,
@@ -27,9 +27,11 @@ import {
   bearing,
   profilePoints,
   link,
+  eirp,
+  receiveGain,
   clamp,
-} from "./rf.mjs?v=smart-1";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=smart-1";
+} from "./rf.mjs?v=budget-1";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=budget-1";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -38,15 +40,13 @@ const stations = [
     lat: 9.651,
     lon: 123.873,
     agl: 20,
-    eirp: 31,
-    sensitivity: -120,
+    txPower: 29,
   },
   {
     lat: 9.62,
     lon: 123.837,
     agl: 40,
-    eirp: 21,
-    sensitivity: -120,
+    txPower: 19,
   },
 ];
 stations.forEach((station, i) =>
@@ -56,14 +56,25 @@ stations.forEach((station, i) =>
     beam: 0,
     azimuth: 0,
     tilt: 0,
+    txGain: 2,
+    rxGain: 2,
+    lnaGain: 0,
+    sensitivity: -120,
   }),
 );
-const fields = [
+const mountFields = [
   ["agl", "Height (m)", 0, 10000, 1],
-  ["eirp", "EIRP (dBm)", -50, 70, 1],
   ["beam", "Beamwidth ° (0 omni)", 0, 360, 1],
   ["azimuth", "Azimuth (°)", 0, 360, 0.1],
   ["tilt", "Elevation (°)", -90, 90, 0.1],
+];
+const txFields = [
+  ["txPower", "TX power (dBm)", -50, 70, 0.1],
+  ["txGain", "Antenna gain (dBi)", -30, 60, 0.1],
+];
+const rxFields = [
+  ["rxGain", "Antenna gain (dBi)", -30, 60, 0.1],
+  ["lnaGain", "LNA gain (dB)", 0, 60, 0.1],
   ["sensitivity", "RX threshold (dBm)", -160, 0, 1],
 ];
 let map,
@@ -168,19 +179,21 @@ function appendStation(i) {
   }
 
   const name = pointName(i);
-  const d = document.createElement("article");
-  d.className = "station";
-  d.innerHTML =
-    `<div class="location"><span class="point ${name}">${name}</span><label>Location <output id="reading${i}"></output><input autocomplete="off" readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
-  <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button></div>
-  <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>` +
+  const inputs = (fields) =>
     fields
       .map(
         ([key, label, min, max, step]) =>
           `<label>${label}<input autocomplete="off" type="number" data-radio="${i}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${stations[i][key]}"></label>`,
       )
-      .join("") +
-    `</div>${i > 1 ? `<button class="remove" id="remove${i}">Remove station ${name}</button>` : ""}</div></details>`;
+      .join("");
+  const d = document.createElement("article");
+  d.className = "station";
+  d.innerHTML =
+    `<div class="location"><span class="point ${name}">${name}</span><label>Location <output id="reading${i}"></output><input autocomplete="off" readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
+  <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button></div>
+  <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(mountFields)}</div>
+  <fieldset><legend>TX <output id="eirp${i}" title="Peak EIRP: TX power plus antenna gain"></output></legend><div class="fieldrow">${inputs(txFields)}</div></fieldset>
+  <fieldset><legend>RX <output id="receiveGain${i}" title="Antenna gain plus LNA gain"></output></legend><div class="fieldrow">${inputs(rxFields)}</div></fieldset>${i > 1 ? `<button class="remove" id="remove${i}">Remove station ${name}</button>` : ""}</div></details>`;
   $("stations").append(d);
   $("pin" + i).onclick = () => (pin === i ? cancelPin() : arm(i));
   if (i > 1) $("remove" + i).onclick = () => removeStation(i);
@@ -188,7 +201,12 @@ function appendStation(i) {
   field("reference").value = stations[i].reference;
   if (stations[i].reference === "AMSL") field("agl").min = -500;
   updateMarker(i);
+  updateBudget(i);
   if (map && !markers[i]) addMarker(i);
+}
+function updateBudget(i) {
+  $("eirp" + i).textContent = "EIRP " + f(eirp(stations[i])) + " dBm";
+  $("receiveGain" + i).textContent = "Gain " + f(receiveGain(stations[i])) + " dB";
 }
 // A and B always exist. Later stations shift down one index, so cards and lists are rebuilt.
 function removeStation(i) {
@@ -249,6 +267,7 @@ function stationInputs() {
     } else if (Number.isFinite(t.valueAsNumber))
       station[key] = clamp(t.valueAsNumber, +t.min, +t.max);
     t.value = station[key];
+    updateBudget(+t.dataset.radio);
     schedule(
       [+$("origin").value, +$("candidate").value].includes(+t.dataset.radio),
     );
@@ -398,6 +417,7 @@ function resetResult(msg) {
     $("rx" + d).className = "value";
     $("margin" + d).textContent = "Margin — dB";
     $("margin" + d).className = "margin";
+    $("budget" + d).textContent = "EIRP —";
     $("loss" + d).textContent = "Path loss —";
     showAngles(d, null, null);
   }
@@ -426,15 +446,17 @@ function renderResult(res) {
   const [from, to] = pair().map((i) => stations[i]);
   showAngles("AB", bearing(from, to), res.ab.elevation);
   showAngles("BA", bearing(to, from), res.ba.elevation);
-  for (const [dir, q] of [
-    ["AB", res.ab],
-    ["BA", res.ba],
+  for (const [dir, q, tx, rx] of [
+    ["AB", res.ab, from, to],
+    ["BA", res.ba, to, from],
   ]) {
     $("rx" + dir).innerHTML = f(q.rx) + " <small>dBm</small>";
     $("rx" + dir).className = "value " + (q.margin >= 0 ? "good" : "bad");
     $("margin" + dir).textContent =
       "Margin " + (q.margin >= 0 ? "+" : "") + f(q.margin) + " dB";
     $("margin" + dir).className = "margin " + (q.margin >= 0 ? "good" : "bad");
+    $("budget" + dir).textContent =
+      "EIRP " + f(eirp(tx)) + " dBm · RX gain " + f(receiveGain(rx)) + " dB";
     $("loss" + dir).textContent =
       "Path " +
       f(q.loss) +
@@ -900,13 +922,14 @@ let coverageMap = null,
   canopyId = 0; // changes with the imported canopy
 // Everything cell values depend on, except the area. Sensitivity only affects margins.
 function coverageKey() {
-  const radio = ({ agl, reference, eirp, beam, azimuth, tilt }) => [
-      agl,
-      reference,
-      eirp,
-      beam,
-      azimuth,
-      tilt,
+  const radio = (s) => [
+      s.agl,
+      s.reference,
+      eirp(s),
+      receiveGain(s),
+      s.beam,
+      s.azimuth,
+      s.tilt,
     ],
     origin = stations[+$("origin").value];
   return JSON.stringify([
@@ -1126,7 +1149,7 @@ async function runCoverage() {
     };
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=smart-1", import.meta.url),
+      new URL("./coverage-worker.mjs?v=budget-1", import.meta.url),
       {
         type: "module",
       },

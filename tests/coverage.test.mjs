@@ -12,11 +12,14 @@ const a = {
   lat: 0,
   lon: 0,
   agl: 12,
-  eirp: 34,
+  txPower: 30,
+  txGain: 4,
+  rxGain: 3,
+  lnaGain: 12,
   freq: 915,
   sensitivity: -120,
 };
-const b = { ...a, agl: 30, eirp: 22, freq: 2450, sensitivity: -90 };
+const b = { ...a, agl: 30, txPower: 17, txGain: 5, rxGain: 6, lnaGain: 0, freq: 2450, sensitivity: -90 };
 const sample = (p) => (Math.abs(p.lon - 0.002) < 0.0005 ? 90 : 10);
 // Ground lookup by Web Mercator position, as the engine expects.
 const at = (fn) => (u, v) =>

@@ -6,10 +6,10 @@ import {
   R,
   C,
   knifeLoss,
-} from "./rf.mjs?v=smart-1";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=smart-1";
-import { mercator, unproject } from "./terrain.mjs?v=smart-1";
-import { obstructionSampler } from "./obstacles.mjs?v=smart-1";
+} from "./rf.mjs?v=budget-1";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=budget-1";
+import { mercator, unproject } from "./terrain.mjs?v=budget-1";
+import { obstructionSampler } from "./obstacles.mjs?v=budget-1";
 
 // Each invocation reduces a terrain profile to its worst normalized obstruction.
 // Frequencies and EIRP budgets stay in the shared CPU model.

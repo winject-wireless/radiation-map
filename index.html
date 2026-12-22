@@ -10,7 +10,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=smart-1" />
+    <link rel="stylesheet" href="./style.css?v=budget-1" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -19,7 +19,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=smart-1"></script>
+    <script type="module" src="./src/app.mjs?v=budget-1"></script>
   </head>
   <body>
     <header>
@@ -104,7 +104,7 @@
           ><progress id="progress" max="1" value="0" hidden></progress>
         </section>
         <section>
-          <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Single knife-edge estimate. No multipath or foliage penetration. Peak receive gain 0 dBi. Optional beam uses peak EIRP and reciprocal roll-off. AMSL follows the DEM datum. Obstacles may duplicate surface elevation. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
+          <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Single knife-edge estimate. No multipath or foliage penetration. RSSI = TX power + TX antenna gain − losses + RX antenna gain + LNA gain. LNA noise figure is not modeled. Antenna gains are peak values; optional beam adds reciprocal roll-off. AMSL follows the DEM datum. Obstacles may duplicate surface elevation. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
 <details class="obstacles"><summary>Buildings &amp; vegetation</summary>
           <label class="check"><input autocomplete="off" id="useBuildings" type="checkbox" checked>OSM buildings</label>
           <label class="check"><input autocomplete="off" id="useTrees" type="checkbox" checked>Meta tree canopy</label>
@@ -213,6 +213,7 @@
               </div>
               <div id="rxAB" class="value">— <small>dBm</small></div>
               <div id="marginAB" class="margin">Margin — dB</div>
+              <div id="budgetAB" class="meta">EIRP —</div>
               <div id="lossAB" class="meta">Path loss —</div>
               <div class="angles" title="Direction to aim the antenna. Azimuth is clockwise from true north. Elevation includes Earth curvature and the k-factor.">
                 <span><svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="11"/><path class="tick" d="M0-11v4"/><path id="azNeedleAB" class="needle" d="M0 7V-7M-3-3.5 0-7 3-3.5"/></svg><span>Azimuth <b id="azAB">—</b></span></span>
@@ -225,6 +226,7 @@
               </div>
               <div id="rxBA" class="value">— <small>dBm</small></div>
               <div id="marginBA" class="margin">Margin — dB</div>
+              <div id="budgetBA" class="meta">EIRP —</div>
               <div id="lossBA" class="meta">Path loss —</div>
               <div class="angles" title="Direction to aim the antenna. Azimuth is clockwise from true north. Elevation includes Earth curvature and the k-factor.">
                 <span><svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="11"/><path class="tick" d="M0-11v4"/><path id="azNeedleBA" class="needle" d="M0 7V-7M-3-3.5 0-7 3-3.5"/></svg><span>Azimuth <b id="azBA">—</b></span></span>
