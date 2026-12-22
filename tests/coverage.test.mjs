@@ -23,17 +23,11 @@ const config = {
 };
 for (const metric of ["in", "out", "min", "loss"])
   test(
-    "Coverage matches point model including diffraction and EIRP · " +
-      metric,
+    "Coverage matches point model including diffraction and EIRP · " + metric,
     async () => {
       const p = { ...b, lat: 0.001, lon: 0.007 };
       const path = profilePoints(a, p, 20).map((q) => ({ ...q, h: sample(q) }));
-      const { ab, ba } = link(
-        path,
-        a,
-        p,
-        config.opts,
-      );
+      const { ab, ba } = link(path, a, p, config.opts);
       const expected = {
         in: ba.rx,
         out: ab.rx,
@@ -61,4 +55,77 @@ test("Missing terrain remains transparent", async () => {
     () => {},
   );
   assert.ok(r.invalid > 0 && Number.isNaN(r.values[48]));
+});
+
+import { buildings, obstruction } from "../src/obstacles.mjs";
+import { beamLoss } from "../src/rf.mjs";
+
+const roof = buildings([
+  {
+    tags: { "building:levels": "20" },
+    geometry: [
+      { lat: -0.01, lon: 0.002 },
+      { lat: 0.01, lon: 0.002 },
+      { lat: 0.01, lon: 0.004 },
+      { lat: -0.01, lon: 0.004 },
+      { lat: -0.01, lon: 0.002 },
+    ],
+  },
+]);
+const canopy = {
+  west: 0,
+  east: 0.01,
+  north: 0.01,
+  south: -0.01,
+  width: 1,
+  height: 1,
+  data: [35],
+};
+test("Overlapping obstacles take the taller surface, not the sum", () => {
+  const layers = { buildings: roof, canopy };
+  assert.equal(obstruction({ lat: 0, lon: 0.003 }, layers), 60);
+  assert.equal(obstruction({ lat: 0, lon: 0.006 }, layers), -35);
+  assert.equal(obstruction({ lat: 0, lon: -0.01 }, layers), 0);
+});
+test("AMSL, beam and surface heights agree between coverage and selected link", async () => {
+  const origin = {
+    ...a,
+    reference: "AMSL",
+    agl: 25,
+    beam: 60,
+    azimuth: 70,
+    tilt: 0,
+  };
+  const target = { ...b, reference: "AMSL", agl: 35, lat: 0.001, lon: 0.007 };
+  const layers = { buildings: roof, canopy };
+  const path = profilePoints(origin, target, 20).map((p) => ({
+    ...p,
+    h: 10,
+    obstacle: obstruction(p, layers),
+  }));
+  const result = link(path, origin, target);
+  assert.equal(result.g.zA, 25);
+  assert.equal(result.g.zB, 35);
+  assert.ok(result.ab.blocked && result.ab.diff > 0 && result.ab.pattern > 0);
+  const grid = await calculate(
+    { ...config, a: origin, b: target, layers, metric: "min" },
+    () => 10,
+    null,
+    () => {},
+  );
+  assert.ok(Math.abs(grid.outgoing[48] - result.ab.rx) < 0.0001);
+  assert.ok(Math.abs(grid.incoming[48] - result.ba.rx) < 0.0001);
+  assert.equal(link(path, origin, { ...target, agl: 5 }), null);
+});
+test("Half-power beam angle and omnidirectional default", () => {
+  assert.equal(beamLoss(a, b, 0), 0);
+  assert.ok(
+    Math.abs(
+      beamLoss(
+        { ...a, beam: 60, azimuth: 60, tilt: 0 },
+        { lat: 0, lon: 1 },
+        0,
+      ) - 3,
+    ) < 1e-8,
+  );
 });

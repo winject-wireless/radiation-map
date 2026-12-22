@@ -1,5 +1,19 @@
+import {
+  buildings,
+  loadCanopy,
+  obstruction,
+} from "./obstacles.mjs?v=stations-2";
+const layers = {};
 import { basemapStyle, loadEsriStyle } from "./basemaps.mjs?v=1";
-import { R, C, rad, distance, profilePoints, link, clamp } from "./rf.mjs?v=eirp-1";
+import {
+  R,
+  C,
+  rad,
+  distance,
+  profilePoints,
+  link,
+  clamp,
+} from "./rf.mjs?v=stations-2";
 import { Terrain, TILE_ENDPOINT } from "./terrain.mjs";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
@@ -20,9 +34,14 @@ const stations = [
     sensitivity: -120,
   },
 ];
+for (const station of stations)
+  Object.assign(station, { reference: "AGL", beam: 0, azimuth: 0, tilt: 0 });
 const fields = [
-  ["agl", "Height AGL (m)", 0, 10000, 1],
+  ["agl", "Height (m)", 0, 10000, 1],
   ["eirp", "EIRP (dBm)", -50, 70, 1],
+  ["beam", "Beamwidth ° (0 omni)", 0, 360, 1],
+  ["azimuth", "Azimuth (°)", 0, 360, 1],
+  ["tilt", "Elevation (°)", -90, 90, 1],
   ["sensitivity", "RX threshold (dBm)", -160, 0, 1],
 ];
 let map,
@@ -37,42 +56,111 @@ let pin = null,
   auto = false,
   refresh,
   worker;
-const pointName = (i) => (i ? "B" : "A");
-function stationInputs() {
-  for (let i = 0; i < 2; i++) {
-    const name = pointName(i);
-    const d = document.createElement("article");
-    d.className = "station";
-    d.innerHTML =
-      `<div class="location"><span class="point ${name}">${name}</span><label>Location · ${name}<input readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
-  <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button></div>
-  <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow">` +
-      fields
-        .map(
-          ([key, label, min, max, step]) =>
-            `<label>${label}<input type="number" data-radio="${i}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${stations[i][key]}"></label>`,
-        )
-        .join("") +
-      `</div></div></details>`;
-    $("stations").append(d);
-    $("pin" + i).onclick = () => arm(pin === i ? null : i);
-    updateMarker(i);
+const pointName = (i) => (i < 26 ? String.fromCharCode(65 + i) : "S" + (i + 1));
+const pair = () => [+$("from").value, +$("to").value];
+const names = () => pair().map(pointName);
+function syncPair(left, right) {
+  if ($(left).value === $(right).value)
+    $(right).value = $(left).value === "0" ? "1" : "0";
+}
+function updateDirections() {
+  const [a, b] = names();
+  $("dirAB").textContent = a + " → " + b + " · RX at " + b;
+  $("dirBA").textContent = b + " → " + a + " · RX at " + a;
+}
+function updateReadings() {
+  const origin = +$("origin").value,
+    candidate = +$("candidate").value;
+  stations.forEach((s, i) => {
+    let reading = "";
+    if (rawCoverage) {
+      const {
+        bounds: { w, east, s: south, n },
+        num,
+        outgoing,
+        incoming,
+      } = rawCoverage;
+      const target = stations[i === origin ? candidate : i];
+      const x = Math.floor(((target.lon - w) * num) / (east - w)),
+        y = Math.floor(((n - target.lat) * num) / (n - south));
+      const value =
+        x >= 0 && y >= 0 && x < num && y < num
+          ? (i === origin ? incoming : outgoing)[y * num + x]
+          : NaN;
+      reading =
+        "← " +
+        pointName(i === origin ? candidate : origin) +
+        " " +
+        (Number.isFinite(value) ? f(value) + " dBm" : "no cell");
+    }
+    $("reading" + i).textContent = reading;
+    const badge = markers[i]?.getElement().querySelector("small");
+    if (badge) badge.textContent = reading;
+  });
+}
+function appendStation(i) {
+  for (const id of ["origin", "candidate", "from", "to"]) {
+    $(id).add(new Option(pointName(i), String(i)));
   }
+
+  const name = pointName(i);
+  const d = document.createElement("article");
+  d.className = "station";
+  d.innerHTML =
+    `<div class="location"><span class="point ${name}">${name}</span><label>Location <output id="reading${i}"></output><input autocomplete="off" readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
+  <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button></div>
+  <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>` +
+    fields
+      .map(
+        ([key, label, min, max, step]) =>
+          `<label>${label}<input autocomplete="off" type="number" data-radio="${i}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${stations[i][key]}"></label>`,
+      )
+      .join("") +
+    `</div></div></details>`;
+  $("stations").append(d);
+  $("pin" + i).onclick = () => arm(pin === i ? null : i);
+  updateMarker(i);
+  if (map) addMarker(i);
+}
+function stationInputs() {
+  stations.forEach((_, i) => appendStation(i));
+  $("candidate").value = $("to").value = "1";
+  $("addStation").onclick = () => {
+    const pos = map?.getCenter() ?? { lat: 9.64, lng: 123.855 };
+    const i = stations.length;
+    stations.push({
+      ...stations[1],
+      reference: "AGL",
+      agl: 10,
+      beam: 0,
+      lat: pos.lat,
+      lon: pos.lng,
+    });
+    appendStation(i);
+    arm(i);
+    updateReadings();
+  };
   $("stations").addEventListener("change", (e) => {
     const t = e.target;
     if (!t.dataset.radio) return;
     const station = stations[+t.dataset.radio],
       key = t.dataset.key;
-    if (t.tagName === "SELECT") station[key] = t.value;
-    else if (Number.isFinite(t.valueAsNumber))
+    if (t.tagName === "SELECT") {
+      station[key] = t.value;
+      const height = t.closest("article").querySelector('[data-key="agl"]');
+      height.min = t.value === "AMSL" ? -500 : 0;
+      height.value = station.agl = Math.max(+height.min, station.agl);
+    } else if (Number.isFinite(t.valueAsNumber))
       station[key] = clamp(t.valueAsNumber, +t.min, +t.max);
     t.value = station[key];
-    schedule();
+    schedule(
+      [+$("origin").value, +$("candidate").value].includes(+t.dataset.radio),
+    );
   });
 }
 function arm(i) {
   pin = i;
-  for (let j = 0; j < 2; j++)
+  for (let j = 0; j < stations.length; j++)
     $("pin" + j).setAttribute("aria-pressed", String(j === i));
   $("pinNotice").hidden = i === null;
   $("map").classList.toggle("pinning", i !== null);
@@ -91,9 +179,12 @@ function movePoint(i, p, dragging = false) {
   stations[i].lat = clamp(p.lat, -85, 85);
   stations[i].lon = clamp(p.lng, -180, 180);
   updateMarker(i);
+  updateReadings();
   schedule(i === +$("origin").value, dragging);
 }
-function frequency() { return clamp(Number($("frequency").value) || 915, 20, 20000); }
+function frequency() {
+  return clamp(Number($("frequency").value) || 915, 20, 20000);
+}
 function options() {
   return {
     model: $("model").value,
@@ -101,14 +192,16 @@ function options() {
   };
 }
 function step() {
-  return clamp(Number($("step").value) || 30, 10, 300);
+  return layers.buildings || layers.canopy
+    ? 5
+    : clamp(Number($("step").value) || 30, 10, 300);
 }
 function lineData() {
   return {
     type: "Feature",
     geometry: {
       type: "LineString",
-      coordinates: stations.map((s) => [s.lon, s.lat]),
+      coordinates: pair().map((i) => [stations[i].lon, stations[i].lat]),
     },
     properties: {},
   };
@@ -150,8 +243,8 @@ function schedule(affectsCoverage = true, dragging = false) {
 }
 async function recompute() {
   const id = ++revision,
-    a = { ...stations[0], freq: frequency() },
-    b = { ...stations[1], freq: frequency() },
+    a = { ...stations[pair()[0]], freq: frequency() },
+    b = { ...stations[pair()[1]], freq: frequency() },
     opts = options();
   const d = distance(a, b);
   $("distance").textContent = f(d / 1000, 2) + " km";
@@ -164,10 +257,13 @@ async function recompute() {
     const p = profilePoints(a, b, step());
     await terrain.prepare(p);
     if (id !== revision) return;
-    for (const x of p) x.h = terrain.sample(x);
+    for (const x of p) {
+      x.h = terrain.sample(x);
+      x.obstacle = obstruction(x, layers);
+    }
     let result = link(p, a, b, opts);
     if (!result) {
-      resetResult("Elevation unavailable for one or more samples");
+      resetResult("Missing elevation or station below terrain");
       return;
     }
     lastResult = result;
@@ -207,7 +303,12 @@ function renderResult(res) {
       "Margin " + (q.margin >= 0 ? "+" : "") + f(q.margin) + " dB";
     $("margin" + dir).className = "margin " + (q.margin >= 0 ? "good" : "bad");
     $("loss" + dir).textContent =
-      "Path " + f(q.loss) + " dB · diffraction " + f(q.diff) + " dB";
+      "Path " +
+      f(q.loss) +
+      " dB · diffraction " +
+      f(q.diff) +
+      " dB" +
+      (q.pattern ? " · beam " + f(q.pattern) + " dB" : "");
   }
   $("los").textContent = res.ab.blocked ? "Obstructed" : "Clear LOS";
   $("los").className = "value smallvalue " + (res.ab.blocked ? "warn" : "good");
@@ -216,9 +317,12 @@ function renderResult(res) {
     f(Math.min(res.ab.clear60, res.ba.clear60)) +
     " m";
   $("ground").textContent =
-    "A " +
+    names()[0] +
+    " " +
     f(res.g.points[0].h, 0) +
-    " m · B " +
+    " m · " +
+    names()[1] +
+    " " +
     f(res.g.points.at(-1).h, 0) +
     " m ground";
   $("linkStatus").textContent = "Model estimate · not measured";
@@ -250,7 +354,9 @@ function drawProfile() {
     ),
     ys = p.map((x) => x.h + x.bulge),
     min = Math.min(...ys, ...lower, g.zA, g.zB) - 5,
-    max = Math.max(...ys, g.zA, g.zB) + 5,
+    max =
+      Math.max(...ys.map((y, i) => y + Math.abs(p[i].obstacle)), g.zA, g.zB) +
+      5,
     left = 48,
     right = w - 14,
     top = 10,
@@ -283,6 +389,13 @@ function drawProfile() {
   c.strokeStyle = "#8eb889";
   c.stroke();
   c.beginPath();
+  p.forEach((x, i) => {
+    if (!x.obstacle) return;
+    const y = yy(ys[i] + Math.abs(x.obstacle)),
+      width = Math.max(1, (right - left) / (p.length - 1));
+    c.fillStyle = x.obstacle > 0 ? "#ffae56" : "#52cf83";
+    c.fillRect(xx(x.d) - width / 2, y, width, yy(ys[i]) - y);
+  });
   c.moveTo(left, yy(g.zA));
   c.lineTo(right, yy(g.zB));
   c.strokeStyle = "#62b5ff";
@@ -297,9 +410,9 @@ function drawProfile() {
   c.stroke();
   c.setLineDash([]);
   c.fillStyle = "#93a4b5";
-  c.fillText("A · 0 km", left, bottom + 15);
+  c.fillText(names()[0] + " · 0 km", left, bottom + 15);
   c.textAlign = "right";
-  c.fillText("B · " + f(g.d / 1000, 2) + " km", right, bottom + 15);
+  c.fillText(names()[1] + " · " + f(g.d / 1000, 2) + " km", right, bottom + 15);
   c.textAlign = "left";
 }
 function setVisibility(id, visible) {
@@ -481,6 +594,20 @@ function zoomStatus() {
       (z >= 11 && $("contours").checked ? "on" : "off")
     : "Map unavailable";
 }
+function addMarker(i) {
+  let el = document.createElement("div");
+  el.className = "marker " + (i > 1 ? "extra" : i ? "b" : "a");
+  el.textContent = pointName(i);
+  el.append(document.createElement("small"));
+  let marker = new maplibregl.Marker({ element: el, draggable: true })
+    .setLngLat([stations[i].lon, stations[i].lat])
+    .addTo(map);
+  marker.on("dragstart", () => arm(null));
+  marker.on("drag", () => movePoint(i, marker.getLngLat(), true));
+  marker.on("dragend", () => movePoint(i, marker.getLngLat()));
+  markers[i] = marker;
+}
+
 function initMap() {
   if (!window.maplibregl) {
     $("mapFallback").textContent =
@@ -528,18 +655,8 @@ function initMap() {
       if (!map.isStyleLoaded())
         $("mapNote").textContent = "Map tiles loading or unavailable.";
     });
-    for (let i = 0; i < 2; i++) {
-      let el = document.createElement("div");
-      el.className = "marker " + (i ? "b" : "a");
-      el.textContent = i ? "B" : "A";
-      let marker = new maplibregl.Marker({ element: el, draggable: true })
-        .setLngLat([stations[i].lon, stations[i].lat])
-        .addTo(map);
-      marker.on("dragstart", () => arm(null));
-      marker.on("drag", () => movePoint(i, marker.getLngLat(), true));
-      marker.on("dragend", () => movePoint(i, marker.getLngLat()));
-      markers.push(marker);
-    }
+    stations.forEach((_, i) => addMarker(i));
+    updateReadings();
     map.on("click", (e) => {
       if (pin === null || e.originalEvent?.target?.closest?.(".marker")) return;
       const i = pin;
@@ -601,6 +718,7 @@ function palette(value, min, max, invert = false) {
 let rawCoverage = null;
 function removeRaster() {
   rawCoverage = null;
+  updateReadings();
   coverage = null;
   $("legend").hidden = true;
   if (map?.getLayer("coverage-raster")) map.removeLayer("coverage-raster");
@@ -614,38 +732,57 @@ function clearCoverage() {
 }
 function renderCoverage() {
   if (!rawCoverage) return;
-  const {values,num,bounds,origin,metric,limits} = rawCoverage;
+  const { values, num, bounds, origin, metric, limits } = rawCoverage;
   const rssi = metric === "in" || metric === "out";
   const min = rssi ? $("rssiMin").valueAsNumber : limits[0];
   const max = rssi ? $("rssiMax").valueAsNumber : limits[1];
   const threshold = $("rssiThreshold").valueAsNumber;
   if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
-    $("scaleError").hidden = false; return;
+    $("scaleError").hidden = false;
+    return;
   }
   $("scaleError").hidden = true;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = num;
-  const c = canvas.getContext("2d"), img = c.createImageData(num,num);
-  for(let i=0;i<values.length;i++){
-    const v=values[i];
-    if(!Number.isFinite(v) || (rssi && Number.isFinite(threshold) && v<threshold)) continue;
-    img.data.set(palette(v,min,max,metric==="loss"),4*i);
-    img.data[4*i+3]=255;
+  const c = canvas.getContext("2d"),
+    img = c.createImageData(num, num);
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (
+      !Number.isFinite(v) ||
+      (rssi && Number.isFinite(threshold) && v < threshold)
+    )
+      continue;
+    img.data.set(palette(v, min, max, metric === "loss"), 4 * i);
+    img.data[4 * i + 3] = 255;
   }
-  c.putImageData(img,0,0);
-  coverage={url:canvas.toDataURL(),bounds,origin};
+  c.putImageData(img, 0, 0);
+  coverage = { url: canvas.toDataURL(), bounds, origin };
   addCoverage(coverage);
-  $("legend").hidden=false;
-  $("legendTitle").textContent=limits[2];
-  $("legendMin").textContent=min+" "+limits[3];
-  $("legendMax").textContent=max+" "+limits[3];
-  $("legend").querySelector(".gradient").style.transform=metric==="loss"?"scaleX(-1)":"";
+  $("legend").hidden = false;
+  $("legendTitle").textContent = limits[2];
+  $("legendMin").textContent = min + " " + limits[3];
+  $("legendMax").textContent = max + " " + limits[3];
+  $("legend").querySelector(".gradient").style.transform =
+    metric === "loss" ? "scaleX(-1)" : "";
 }
-function updateScaleControls(){
-  $("rssiScale").hidden = !["in","out"].includes($("metric").value);
+function updateScaleControls() {
+  $("rssiScale").hidden = !["in", "out"].includes($("metric").value);
 }
-for(const id of ["rssiMin","rssiMax","rssiThreshold"]) $(id).onchange=renderCoverage;
-$("metric").addEventListener("change",updateScaleControls);
+for (const id of ["rssiMin", "rssiMax", "rssiThreshold"])
+  $(id).onchange = renderCoverage;
+$("metric").addEventListener("change", updateScaleControls);
+// Restore markup defaults before reading any settings, including on a cache-bypassing reload.
+for (const el of document.querySelectorAll("input,select")) {
+  if (el.tagName === "SELECT")
+    el.selectedIndex = Math.max(
+      0,
+      [...el.options].findIndex((o) => o.defaultSelected),
+    );
+  else if (el.type === "checkbox") el.checked = el.defaultChecked;
+  else el.value = el.defaultValue;
+}
+$("run").disabled = false;
 updateScaleControls();
 async function runCoverage() {
   stopJob();
@@ -654,7 +791,7 @@ async function runCoverage() {
   const id = job,
     origin = +$("origin").value,
     a = { ...stations[origin], freq: frequency() },
-    b = { ...stations[1 - origin], freq: frequency() };
+    b = { ...stations[+$("candidate").value], freq: frequency() };
   const radius = clamp(+$("radius").value || 3, 0.25, 12) * 1000,
     num = Math.ceil((2 * radius) / +$("grid").value);
   $("radius").value = radius / 1000;
@@ -674,8 +811,8 @@ async function runCoverage() {
       : metric === "loss"
         ? [70, 160, "Path loss", "dB"]
         : [
-            -140,
-            -70,
+            $("rssiMin").valueAsNumber,
+            $("rssiMax").valueAsNumber,
             metric === "out"
               ? "Origin → candidate RSSI"
               : "Candidate → origin RSSI",
@@ -697,9 +834,12 @@ async function runCoverage() {
       throw Error("Area crosses supported map bounds.");
     await terrain.prepareBox(bounds.w, bounds.s, bounds.east, bounds.n);
     if (id !== job) return;
-    worker = new Worker(new URL("./coverage-worker.mjs?v=eirp-1", import.meta.url), {
-      type: "module",
-    });
+    worker = new Worker(
+      new URL("./coverage-worker.mjs?v=stations-2", import.meta.url),
+      {
+        type: "module",
+      },
+    );
     worker.onerror = (e) => fail(e.message || "Coverage worker unavailable");
     worker.onmessage = ({ data }) => {
       if (id !== job) return;
@@ -713,7 +853,17 @@ async function runCoverage() {
       try {
         const { valid, invalid, engine, values } = data;
         if (!valid) return fail("No valid terrain samples. Check connection.");
-        rawCoverage = {values,num,bounds,origin,metric,limits};
+        rawCoverage = {
+          values,
+          num,
+          bounds,
+          origin,
+          metric,
+          limits,
+          outgoing: data.outgoing,
+          incoming: data.incoming,
+        };
+        updateReadings();
         renderCoverage();
         $("mapNote").textContent =
           engine +
@@ -738,6 +888,7 @@ async function runCoverage() {
       num,
       bounds,
       step: step(),
+      layers: layers.buildings || layers.canopy ? layers : null,
       tiles: terrain.tiles,
     });
   } catch (e) {
@@ -760,13 +911,39 @@ new ResizeObserver(() => {
   drawProfile();
 }).observe($("map"));
 stationInputs();
+for (const [a, b] of [
+  ["from", "to"],
+  ["to", "from"],
+  ["origin", "candidate"],
+  ["candidate", "origin"],
+]) {
+  $(a).onchange = () => {
+    syncPair(a, b);
+    if (a === "origin" || a === "candidate") refreshCoverage();
+    else {
+      updateDirections();
+      resetResult("Updating link…");
+      schedule(false);
+    }
+  };
+}
+window.addEventListener("pagehide", (e) => {
+  if (!e.persisted) stopJob();
+});
+
 $("fit").onclick = () => {
   if (!map) return;
   map.resize();
   const bounds = new maplibregl.LngLatBounds();
-  stations.forEach(s => bounds.extend([s.lon,s.lat]));
+  stations.forEach((s) => bounds.extend([s.lon, s.lat]));
   const el = map.getContainer();
-  map.fitBounds(bounds,{padding:Math.max(12,Math.min(70,Math.floor(Math.min(el.clientWidth,el.clientHeight)/5))),maxZoom:16});
+  map.fitBounds(bounds, {
+    padding: Math.max(
+      12,
+      Math.min(70, Math.floor(Math.min(el.clientWidth, el.clientHeight) / 5)),
+    ),
+    maxZoom: 16,
+  });
 };
 $("basemap").onchange = chooseBasemap;
 $("esriForm")?.addEventListener("submit", submitEsri);
@@ -784,7 +961,7 @@ for (const id of ["shade", "contours", "terrain3d", "coverageVisible"])
   };
 for (const id of ["model", "step", "kfactor", "frequency"])
   $(id).onchange = () => schedule();
-for (const id of ["origin", "metric", "radius", "grid"])
+for (const id of ["metric", "radius", "grid"])
   $(id).onchange = () => refreshCoverage();
 $("run").onclick = runCoverage;
 $("clear").onclick = clearCoverage;
@@ -797,4 +974,92 @@ window.addEventListener("load", initMap, { once: true });
 if (document.readyState === "complete") initMap();
 recompute();
 
-
+let osmRequest,
+  canopyRevision = 0,
+  previousStep;
+function layersChanged() {
+  if (!$("step").disabled) previousStep = $("step").value;
+  $("step").disabled = !!(layers.buildings || layers.canopy);
+  $("step").value = $("step").disabled ? 5 : previousStep;
+  $("obstacleKey").hidden = !layers.buildings && !layers.canopy;
+  schedule();
+}
+$("loadOSM").onclick = async () => {
+  const origin = { ...stations[+$("origin").value] };
+  const radius = clamp(+$("radius").value || 3, 0.25, 12);
+  const dy = (((radius * 1000) / R) * 180) / Math.PI,
+    dx = dy / Math.cos(rad(origin.lat));
+  const box = [
+    origin.lat - dy,
+    origin.lon - dx,
+    origin.lat + dy,
+    origin.lon + dx,
+  ];
+  osmRequest?.abort();
+  const controller = (osmRequest = new AbortController());
+  $("osmStatus").textContent = "Loading buildings…";
+  try {
+    const response = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      body: new URLSearchParams({
+        data:
+          '[out:json][timeout:25];way["building"](' +
+          box.join(",") +
+          ");out geom;",
+      }),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]),
+    });
+    if (!response.ok) throw Error("Overpass HTTP " + response.status);
+    const json = await response.json();
+    if (controller !== osmRequest) return;
+    if (json.remark || !Array.isArray(json.elements))
+      throw Error("Incomplete data. Try a smaller radius.");
+    layers.buildings = buildings(json.elements);
+    $("osmStatus").textContent =
+      layers.buildings.count +
+      " buildings · " +
+      radius +
+      " km around " +
+      origin.lat.toFixed(4) +
+      ", " +
+      origin.lon.toFixed(4) +
+      ". Reload after moving.";
+    layersChanged();
+  } catch (e) {
+    if (controller === osmRequest)
+      $("osmStatus").textContent =
+        e.message + (layers.buildings ? " · Previous area retained" : "");
+  }
+};
+$("canopy").onchange = async (e) => {
+  const id = ++canopyRevision,
+    file = e.target.files[0];
+  if (!file) return;
+  $("treeStatus").textContent = "Reading canopy…";
+  try {
+    const raster = await loadCanopy(file);
+    if (id !== canopyRevision) return;
+    layers.canopy = raster;
+    $("treeStatus").textContent =
+      raster.width +
+      " × " +
+      raster.height +
+      " · outside file treated as terrain only";
+    layersChanged();
+  } catch (error) {
+    if (id !== canopyRevision) return;
+    $("treeStatus").textContent =
+      error.message + (layers.canopy ? " · Previous canopy retained" : "");
+  }
+};
+$("clearLayers").onclick = () => {
+  osmRequest?.abort();
+  osmRequest = null;
+  canopyRevision++;
+  delete layers.buildings;
+  delete layers.canopy;
+  $("canopy").value = "";
+  $("osmStatus").textContent = "Uses coverage radius. Sends area to Overpass.";
+  $("treeStatus").textContent = "North-up EPSG:4326 or 3857";
+  layersChanged();
+};

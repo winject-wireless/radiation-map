@@ -1,11 +1,13 @@
 import {
+  altitude,
   distance,
   link,
   interpolate,
   R,
   C,
   knifeLoss,
-} from "./rf.mjs?v=eirp-1";
+} from "./rf.mjs?v=stations-2";
+import { obstruction } from "./obstacles.mjs?v=stations-2";
 
 // Each invocation reduces a terrain profile to its worst normalized obstruction.
 // Frequencies and EIRP budgets stay in the shared CPU model.
@@ -106,8 +108,11 @@ export async function calculate(config, sample, gpu, progress) {
   const { num, a, b, bounds, radius, step, metric, opts } = config;
   const { w, east, n, s } = bounds;
   const values = new Float32Array(num * num).fill(NaN);
+  const outgoing = new Float32Array(values.length).fill(NaN);
+  const incoming = new Float32Array(values.length).fill(NaN);
   const h0 = sample(a);
   if (!Number.isFinite(h0)) throw Error("Elevation unavailable at origin");
+  if (altitude(a, h0) < h0) throw Error("Origin below terrain");
   let invalid = 0,
     valid = 0;
   const batch = 4096;
@@ -127,14 +132,17 @@ export async function calculate(config, sample, gpu, progress) {
       const d = distance(a, p);
       if (d > radius || d < 1) continue;
       const h = sample(p);
-      if (!Number.isFinite(h)) {
+      if (!Number.isFinite(h) || altitude(p, h) < h) {
         invalid++;
         continue;
       }
       const segments = opts.model === "terrain" ? Math.ceil(d / step) : 1;
       const start = count;
       for (let j = 1; j < segments; j++) {
-        const v = sample(interpolate(a, p, j / segments));
+        const point = interpolate(a, p, j / segments);
+        const v =
+          sample(point) +
+          (config.layers ? Math.abs(obstruction(point, config.layers)) : 0);
         if (!Number.isFinite(v)) break;
         samples[count++] = v;
       }
@@ -144,7 +152,16 @@ export async function calculate(config, sample, gpu, progress) {
         continue;
       }
       rays.set(
-        [start, segments, d, d / (2 * R * opts.k), h0 + a.agl, h + p.agl, 0, 0],
+        [
+          start,
+          segments,
+          d,
+          d / (2 * R * opts.k),
+          altitude(a, h0),
+          altitude(p, h),
+          0,
+          0,
+        ],
         cells.length * 8,
       );
       cells.push({ i, p, h, d });
@@ -172,6 +189,8 @@ export async function calculate(config, sample, gpu, progress) {
       );
       const da = knifeLoss(peaks[j] * Math.sqrt(ab.frequency / C)),
         db = knifeLoss(peaks[j] * Math.sqrt(ba.frequency / C));
+      outgoing[i] = ab.rx - da;
+      incoming[i] = ba.rx - db;
       values[i] =
         metric === "loss"
           ? ab.loss + da
@@ -184,5 +203,12 @@ export async function calculate(config, sample, gpu, progress) {
     });
     progress(end / values.length, gpu ? "WebGPU + CPU" : "CPU");
   }
-  return { values, valid, invalid, engine: gpu ? "WebGPU + CPU" : "CPU" };
+  return {
+    values,
+    outgoing,
+    incoming,
+    valid,
+    invalid,
+    engine: gpu ? "WebGPU + CPU" : "CPU",
+  };
 }

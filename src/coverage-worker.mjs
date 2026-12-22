@@ -1,5 +1,5 @@
 import { Terrain } from "./terrain.mjs";
-import { calculate, accelerator } from "./coverage.mjs?v=eirp-1";
+import { calculate, accelerator } from "./coverage.mjs?v=stations-2";
 self.onmessage = async ({ data }) => {
   try {
     const terrain = new Terrain();
@@ -14,7 +14,11 @@ self.onmessage = async ({ data }) => {
       gpu,
       (progress, engine) => postMessage({ progress, engine }),
     );
-    postMessage(result, [result.values.buffer]);
+    postMessage(result, [
+      result.values.buffer,
+      result.outgoing.buffer,
+      result.incoming.buffer,
+    ]);
   } catch (e) {
     postMessage({ error: e.message });
   }

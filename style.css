@@ -872,3 +872,19 @@ button:hover {
 .model-note button {border:0;background:transparent;color:var(--muted);padding:2px 5px;font-size:14px;}
 .model-note [role="tooltip"] {display:none;position:absolute;top:100%;left:-100px;width:220px;max-width:calc(100vw - 40px);z-index:20;padding:10px 12px;border:1px solid var(--edge);border-radius:8px;background:#101b29;color:var(--text);font-size:12px;font-weight:400;line-height:1.5;box-shadow:0 6px 20px #0008;}
 .model-note:hover [role="tooltip"],.model-note:focus-within [role="tooltip"] {display:block;}
+
+.pair, .obstacles[open] { display:flex; gap:6px; align-items:center }
+.pair select {width:auto;height:30px;padding:3px 8px}
+.result-header, .profile-header, .profile-key {flex-wrap:wrap}
+.obstacles[open] {flex-direction:column;align-items:stretch}
+.obstacles {margin:10px 0;font-size:12px}
+.obstacles summary {cursor:pointer;margin-bottom:6px}
+.obstacles small {color:var(--muted);overflow-wrap:anywhere}
+.obstacles input {max-width:100%;height:auto}
+.point:not(.A,.B),.marker.extra {background:#67dfbe}
+.location output {font-weight:650;color:#8de2c2}
+.marker small {position:absolute;top:33px;background:#102030ed;color:white;border-radius:6px;font:600 11px system-ui;padding:3px 6px;white-space:nowrap;pointer-events:none}
+.marker small:empty {display:none}
+#dirAB,#dirBA {display:inline;margin:0;color:inherit;font-weight:600}
+.station-body .fieldrow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.station-body label {min-width:0}

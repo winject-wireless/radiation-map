@@ -4,12 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#121820" />
+    <script>history.scrollRestoration="manual"</script>
     <title>Radiation Map</title>
     <link
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=notes-1" />
+    <link rel="stylesheet" href="./style.css?v=stations-2" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -18,7 +19,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=notes-1"></script>
+    <script type="module" src="./src/app.mjs?v=stations-2"></script>
   </head>
   <body>
     <header>
@@ -57,18 +58,17 @@
       <aside class="settings">
         <div class="section-head">
           <h2>Control points</h2>
-          <button id="fit" title="Fit both control points">Fit map</button>
+          <button id="addStation">+ Station</button><button id="fit" title="Fit all stations">Fit map</button>
         </div>
         <div id="stations"></div>
         <section>
           <h2>Coverage</h2>
           <label
-            >Origin<select id="origin">
-              <option value="0">Point A</option>
-              <option value="1">Point B</option>
+            >Origin<select autocomplete="off" id="origin">
+              </select></label><label>Candidate settings<select autocomplete="off" id="candidate">
             </select></label
           ><label
-            >Display<select id="metric">
+            >Display<select autocomplete="off" id="metric">
               <option value="min">Bidirectional · minimum margin</option>
               <option value="out">Origin → candidate RSSI</option>
               <option value="in">Candidate → origin RSSI</option>
@@ -77,7 +77,7 @@
           >
           <div class="fieldrow">
             <label
-              >Radius (km)<input
+              >Radius (km)<input autocomplete="off"
                 id="radius"
                 type="number"
                 min=".25"
@@ -85,7 +85,7 @@
                 step=".25"
                 value="3" /></label
             ><label
-              >Grid (m)<select id="grid">
+              >Grid (m)<select autocomplete="off" id="grid">
                 <option value="10">10</option>
                 <option value="20">20</option>
                 <option value="30">30</option>
@@ -97,7 +97,7 @@
             >
           </div>
 
-          <div id="rssiScale" hidden><div class="fieldrow"><label>Min RSSI (dBm)<input id="rssiMin" type="number" value="-100"></label><label>Max RSSI (dBm)<input id="rssiMax" type="number" value="-40"></label></div><label>Hide below (dBm)<input id="rssiThreshold" type="number" placeholder="No threshold"></label><span id="scaleError" hidden>Minimum must be below maximum.</span></div>
+          <div id="rssiScale" hidden><div class="fieldrow"><label>Min RSSI (dBm)<input autocomplete="off" id="rssiMin" type="number" value="-100"></label><label>Max RSSI (dBm)<input autocomplete="off" id="rssiMax" type="number" value="-40"></label></div><label>Hide below (dBm)<input autocomplete="off" id="rssiThreshold" type="number" placeholder="No threshold"></label><span id="scaleError" hidden>Minimum must be below maximum.</span></div>
           <div class="buttons">
             <button class="primary" id="run">Calculate coverage</button
             ><button id="clear">Clear</button>
@@ -106,17 +106,24 @@
           ><progress id="progress" max="1" value="0" hidden></progress>
         </section>
         <section>
-          <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Preview model: no clutter or multipath. Not a control-link safety assurance. Receive gain is 0 dBi. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
-<label>Frequency (MHz)<input id="frequency" type="number" min="20" max="20000" value="915" step="1"></label>
+          <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Single knife-edge estimate. No multipath or foliage penetration. Peak receive gain 0 dBi. Optional beam uses peak EIRP and reciprocal roll-off. AMSL follows the DEM datum. Obstacles may duplicate surface elevation. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
+<details class="obstacles"><summary>Buildings &amp; vegetation</summary>
+          <button id="loadOSM">Load OSM buildings around origin</button>
+          <small id="osmStatus" role="status">Uses coverage radius. Sends area to Overpass.</small>
+          <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+          <label>Meta canopy · local GeoTIFF (m)<input autocomplete="off" id="canopy" type="file" accept=".tif,.tiff"></label>
+          <small id="treeStatus" role="status">North-up EPSG:4326 or 3857</small>
+          <button id="clearLayers">Clear obstacles</button></details>
+          <label>Frequency (MHz)<input autocomplete="off" id="frequency" type="number" min="20" max="20000" value="915" step="1"></label>
           <label
-            >Model<select id="model">
+            >Model<select autocomplete="off" id="model">
               <option value="terrain">Terrain · single knife-edge</option>
               <option value="free">Free space</option>
             </select></label
           >
           <div class="fieldrow">
             <label
-              >Terrain sampling (m)<input
+              >Terrain sampling (m)<input autocomplete="off"
                 id="step"
                 type="number"
                 min="10"
@@ -124,7 +131,7 @@
                 step="10"
                 value="30" /></label
             ><label
-              >Earth k-factor<input
+              >Earth k-factor<input autocomplete="off"
                 id="kfactor"
                 type="number"
                 min="0.5"
@@ -143,7 +150,7 @@
           </div>
           <div class="map-tools">
             <label
-              >Map<select id="basemap">
+              >Map<select autocomplete="off" id="basemap">
                 <option value="liberty">Street</option>
                 <option value="positron">Light</option>
                 <option value="dark">Dark</option>
@@ -151,13 +158,13 @@
                 <option value="esri">Esri Satellite HD</option>
               </select></label
             ><label class="check"
-              ><input id="shade" type="checkbox" checked /> Terrain shade</label
+              ><input autocomplete="off" id="shade" type="checkbox" checked /> Terrain shade</label
             ><label class="check"
-              ><input id="contours" type="checkbox" checked /> Contours</label
+              ><input autocomplete="off" id="contours" type="checkbox" checked /> Contours</label
             ><label class="check"
-              ><input id="terrain3d" type="checkbox" /> 3D</label
+              ><input autocomplete="off" id="terrain3d" type="checkbox" /> 3D</label
             ><label class="check"
-              ><input id="coverageVisible" type="checkbox" checked />
+              ><input autocomplete="off" id="coverageVisible" type="checkbox" checked />
               Coverage</label
             >
           </div>
@@ -179,6 +186,7 @@
         <div class="results">
           <div class="result-header">
             <h2>Link analysis</h2>
+            <div class="pair"><select autocomplete="off" id="from" aria-label="First station"></select> ↔ <select autocomplete="off" id="to" aria-label="Second station"></select></div>
             <span id="distance" class="tag">— km</span
             ><span id="linkStatus" class="status" role="status"
               >Waiting for elevation data</span
@@ -187,7 +195,7 @@
           <div class="linkcards">
             <article class="linkcard">
               <div class="direction">
-                <span class="stationdot a"></span>A → B <span>RX at B</span>
+                <span class="stationdot a"></span><span id="dirAB">A → B</span>
               </div>
               <div id="rxAB" class="value">— <small>dBm</small></div>
               <div id="marginAB" class="margin">Margin — dB</div>
@@ -195,7 +203,7 @@
             </article>
             <article class="linkcard">
               <div class="direction">
-                <span class="stationdot b"></span>B → A <span>RX at A</span>
+                <span class="stationdot b"></span><span id="dirBA">B → A</span>
               </div>
               <div id="rxBA" class="value">— <small>dBm</small></div>
               <div id="marginBA" class="margin">Margin — dB</div>
@@ -213,7 +221,7 @@
               Terrain profile −
             </button>
             <div class="profile-key">
-              <span>● Terrain</span><span>— Line of sight</span
+              <span>● Terrain</span><span id="obstacleKey" hidden>🟧 Roof · 🟩 Canopy</span><span>— Line of sight</span
               ><span>– Fresnel 60%</span>
             </div>
           </div>
@@ -235,10 +243,9 @@
           Requests count toward your account's usage limits; charges can apply.
         </p>
         <label
-          >ArcGIS API key<input
+          >ArcGIS API key<input autocomplete="off"
             id="esriKey"
             type="password"
-            autocomplete="off"
             spellcheck="false"
             required
             placeholder="Paste a restricted API key"
