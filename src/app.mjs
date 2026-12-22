@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=antenna-3";
+} from "./coverage-map.mjs?v=ground-1";
 import {
   metaTile,
   registerOverlays,
@@ -12,14 +12,15 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=antenna-3";
+} from "./overlays.mjs?v=ground-1";
 import {
   Obstacles,
   loadCanopy,
+  groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=antenna-3";
+} from "./obstacles.mjs?v=ground-1";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=antenna-3";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=ground-1";
 import {
   R,
   C,
@@ -33,8 +34,8 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=antenna-3";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=antenna-3";
+} from "./rf.mjs?v=ground-1";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=ground-1";
 import {
   cleanStations,
   cleanView,
@@ -42,7 +43,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=antenna-3";
+} from "./workspace.mjs?v=ground-1";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -150,22 +151,33 @@ const inCoverage = (i) =>
   [+$("origin").value, +$("candidate").value].some(
     (j) => j === i || followed(j) === i,
   );
-// Antenna altitude in metres, NaN without elevation data.
-async function antennaAltitude(station) {
+// Ground elevation (u, v) => metres along points, with what obstacles.path() returns. Uses
+// the tiles loaded so far.
+async function groundAlong(points) {
+  const tiles = await terrain.prepare(points),
+    found = obstacles.path(points);
+  return { ...found, ground: terrainSampler(groundTiles(tiles, found.layers)) };
+}
+// Antenna altitude in metres, NaN without elevation data. wait loads missing tiles first.
+// Otherwise they are requested, then every link is calculated again.
+async function antennaAltitude(station, wait) {
   if (station.reference === "AMSL") return station.agl;
+  if (wait) await obstacles.load(obstacles.path([station]).wanted);
+  const { ground, wanted } = await groundAlong([station]);
+  requestTiles(wanted);
   const { u, v } = mercator(station);
-  return altitude(station, terrainSampler(await terrain.prepare([station]))(u, v));
+  return altitude(station, ground(u, v));
 }
 // Station i for a link or a coverage run. An origin that follows a station is aimed at the
 // place of that station, in coverage too, so the grid shows the beam in that direction.
-async function radio(i) {
+async function radio(i, wait = false) {
   const target = followed(i),
     both = stations[i].followAxes === "both",
     s = { ...stations[i], freq: frequency(), track: null };
   // Without a beam the direction has no effect, so the elevation there is not needed.
   if (target < 0 || !hasBeam(s)) return s;
   const at = { ...stations[target] },
-    z = both ? await antennaAltitude(at) : 0;
+    z = both ? await antennaAltitude(at, wait) : 0;
   if (!Number.isFinite(z)) throw Error("Elevation unavailable at " + at.name);
   s.track = { both, at: { lat: at.lat, lon: at.lon, z } };
   return s;
@@ -182,7 +194,7 @@ async function updateAim() {
     if (target >= 0) {
       const at = { ...stations[target] },
         own = { ...s, track: { both: s.followAxes === "both", at } },
-        [z, zAt] = await Promise.all([own, at].map(antennaAltitude));
+        [z, zAt] = await Promise.all([own, at].map((s) => antennaAltitude(s, false)));
       if (id !== readingRevision) return;
       at.z = zAt;
       angles = aim(own, z, k);
@@ -226,8 +238,7 @@ async function pointLink(i, j) {
     d = distance(a, b);
   if (d < 1 || d > 120000) return { result: null };
   const p = profilePoints(a, b, step());
-  const ground = terrainSampler(await terrain.prepare(p));
-  const { layers, wanted, failed } = obstacles.path(p);
+  const { ground, layers, wanted, failed } = await groundAlong(p);
   const obstacle = obstructionSampler(layers);
   for (const x of p) {
     const { u, v } = mercator(x);
@@ -1297,7 +1308,7 @@ async function runCoverage() {
   auto = true;
   const id = job,
     [origin, candidate] = [+$("origin").value, +$("candidate").value],
-    radios = Promise.all([radio(origin), radio(candidate)]),
+    radios = Promise.all([radio(origin, true), radio(candidate, true)]),
     opts = options(),
     scales = coverageScales(),
     radius = coverageRadius(),
@@ -1376,7 +1387,7 @@ async function runCoverage() {
     };
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=antenna-3", import.meta.url),
+      new URL("./coverage-worker.mjs?v=ground-1", import.meta.url),
       {
         type: "module",
       },
@@ -1420,8 +1431,9 @@ async function runCoverage() {
         b,
         opts,
         step: step(),
-        layers: obstacles.active ? layers : null,
-        tiles,
+        // The worker needs the ground only, not how it was made.
+        layers: obstacles.active ? { ...layers, surface: null } : null,
+        tiles: groundTiles(tiles, layers),
         passes: positions,
       },
       positions.map((p) => p.buffer), // handed over, not copied

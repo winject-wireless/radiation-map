@@ -6,10 +6,10 @@ import {
   R,
   C,
   knifeLoss,
-} from "./rf.mjs?v=antenna-3";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=antenna-3";
-import { mercator, unproject } from "./terrain.mjs?v=antenna-3";
-import { obstructionSampler } from "./obstacles.mjs?v=antenna-3";
+} from "./rf.mjs?v=ground-1";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=ground-1";
+import { mercator, unproject } from "./terrain.mjs?v=ground-1";
+import { obstructionSampler } from "./obstacles.mjs?v=ground-1";
 
 // Each invocation reduces a terrain profile to its worst normalized obstruction.
 // Frequencies and EIRP budgets stay in the shared CPU model.
@@ -120,6 +120,9 @@ export async function calculate(config, ground, gpu, onBatch) {
   if (!Number.isFinite(h0)) throw Error("Elevation unavailable at origin");
   if (altitude(a, h0) < h0) throw Error("Origin below terrain");
   const obstacle = layers ? obstructionSampler(layers) : null;
+  // Missing tiles at the ends count too: the ground there depends on them.
+  obstacle?.(start0.u, start0.v);
+  const originMissed = !!obstacle?.missed;
   const total = positions.length / 2;
   const samples = new Float32Array(MAX_SAMPLES);
   const rays = new Float64Array(BATCH * 8);
@@ -142,12 +145,16 @@ export async function calculate(config, ground, gpu, onBatch) {
       if (d < 1) continue;
       const h = ground(u1, v1);
       if (!Number.isFinite(h)) continue;
+      if (obstacle) {
+        obstacle.missed = originMissed;
+        obstacle(u1, v1);
+      }
       if (altitude(p, h) < h) {
-        blocked.push(i - first);
+        // Trees that are not loaded yet may lower this ground. Such a cell stays open.
+        if (!obstacle?.missed) blocked.push(i - first);
         continue;
       }
       const start = count;
-      if (obstacle) obstacle.missed = false;
       // Points are evenly spaced in latitude. A quadratic through the exact Mercator rows
       // of both ends and the middle stays within 5 mm over 12 km and about 1 m over 70 km.
       const bend = 4 * mercator(interpolate(a, p, 0.5)).v - 2 * (start0.v + v1);

@@ -126,15 +126,20 @@ test("Obstacles load once around a path, honour switches and prefer an import", 
   const obstacles = new Obstacles({
     buildings: store("buildings", buildingTile([])),
     trees: store("trees", new Uint8Array(512 * 512).fill(9)),
+    surface: store("surface", null),
   });
   const path = [
     { lat: 0.001, lon: 0.001 },
     { lat: 0.001, lon: 0.004 },
   ];
   const first = obstacles.path(path);
-  assert.equal(first.wanted.length, 2);
+  assert.equal(first.wanted.length, 3);
   await obstacles.load(first.wanted);
-  assert.deepEqual(requests, ["buildings 14/8192/8191", "trees 13/4096/4095"]);
+  assert.deepEqual(requests, [
+    "buildings 14/8192/8191",
+    "trees 13/4096/4095",
+    "surface 12/2048/2047",
+  ]);
   const { layers, wanted, failed } = obstacles.path(path);
   assert.deepEqual([wanted, failed], [[], []]);
   const { u, v } = mercator(path[0]);

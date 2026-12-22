@@ -1,6 +1,7 @@
-import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=antenna-3";
-import { decodeBuildings } from "./mvt.mjs?v=antenna-3";
-import { TileStore } from "./tiles.mjs?v=antenna-3";
+import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=ground-1";
+import { decodeBuildings } from "./mvt.mjs?v=ground-1";
+import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=ground-1";
+import { TileStore } from "./tiles.mjs?v=ground-1";
 
 export const BUILDING_Z = 14,
   CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile
@@ -110,8 +111,13 @@ export function obstructionSampler({ buildings, trees, canopy, absent }) {
   const finder = (tiles, z, gone) =>
     tiles?.size || gone?.size ? tileFinder(tiles, z, gone, miss) : null;
   const findRoof = finder(buildings, BUILDING_Z, absent?.buildings),
-    findTree = finder(trees, CANOPY_Z, absent?.trees);
+    findTree = finder(trees, CANOPY_Z, absent?.trees),
+    // The ground is not final where its kind of elevation data is unknown.
+    checkSurface = absent?.surface?.size
+      ? tileFinder(new Map(), SURFACE_Z, absent.surface, miss)
+      : null;
   const sampler = (u, v) => {
+    checkSurface?.(u, v);
     const roof = findRoof ? findRoof(u, v, roofHeight, 0) : 0;
     let tree = canopy ? importedHeight(u, v, canopy) : NaN;
     if (Number.isNaN(tree)) tree = findTree ? findTree(u, v, treeHeight, 0) : 0;
@@ -120,6 +126,109 @@ export function obstructionSampler({ buildings, trees, canopy, absent }) {
   };
   sampler.missed = false;
   return sampler;
+}
+
+// Part of the canopy height that Copernicus GLO-30 contains. Against bare-ground models it
+// was 0.3 to 0.8 of the canopy used here (Taiwan, Puerto Rico, Switzerland, Japan, Florida),
+// and 0.2 to 0.6 over Philippine mangroves, which stand near sea level. The low side leaves
+// obstructions too high rather than too low.
+export const CANOPY_SHARE = 0.4;
+const DEM_SIZE = 512, // zoom 12, so one pixel spans 2 x 2 canopy cells
+  HALF_TILE = DEM_SIZE / 2;
+// Mean of the 4 x 4 canopy cells around each elevation pixel, about the 30 m of GLO-30.
+// Stays inside the canopy tile, so the result does not depend on which neighbours are loaded.
+function meanTrees(tile) {
+  const rows = new Uint16Array(CANOPY_SIZE * HALF_TILE), // sums of 4 cells along each row
+    out = new Float32Array(HALF_TILE * HALF_TILE),
+    last = CANOPY_SIZE - 1;
+  for (let y = 0; y < CANOPY_SIZE; y++)
+    for (let col = 0; col < HALF_TILE; col++) {
+      const at = y * CANOPY_SIZE,
+        x = 2 * col;
+      rows[y * HALF_TILE + col] =
+        tile[at + Math.max(0, x - 1)] +
+        tile[at + x] +
+        tile[at + x + 1] +
+        tile[at + Math.min(last, x + 2)];
+    }
+  for (let row = 0; row < HALF_TILE; row++)
+    for (let col = 0; col < HALF_TILE; col++) {
+      const y = 2 * row;
+      out[row * HALF_TILE + col] =
+        (rows[Math.max(0, y - 1) * HALF_TILE + col] +
+          rows[y * HALF_TILE + col] +
+          rows[(y + 1) * HALF_TILE + col] +
+          rows[Math.min(last, y + 2) * HALF_TILE + col]) /
+        16;
+    }
+  return out;
+}
+// The same from an imported raster, NaN when the pixel is outside its window.
+function meanImported(u, v, canopy) {
+  if (Number.isNaN(importedHeight(u, v, canopy))) return NaN;
+  const cell = 1 / (2 ** CANOPY_Z * CANOPY_SIZE);
+  let sum = 0,
+    count = 0;
+  for (let y = -1.5; y < 2; y++)
+    for (let x = -1.5; x < 2; x++) {
+      const h = importedHeight(u + x * cell, v + y * cell, canopy);
+      if (Number.isNaN(h)) continue;
+      sum += h;
+      count++;
+    }
+  return count ? sum / count : NaN;
+}
+function lowerGround(dem, mask, quarters, canopy, x, y) {
+  const out = dem.slice(),
+    world = 2 ** SURFACE_Z * DEM_SIZE,
+    means = quarters.map((tile) => tile && meanTrees(tile));
+  for (let row = 0; row < DEM_SIZE; row++)
+    for (let col = 0; col < DEM_SIZE; col++) {
+      const i = row * DEM_SIZE + col;
+      if (!mask[i]) continue;
+      let tree = canopy
+        ? meanImported(
+            (x * DEM_SIZE + col + 0.5) / world,
+            (y * DEM_SIZE + row + 0.5) / world,
+            canopy,
+          )
+        : NaN;
+      if (Number.isNaN(tree)) {
+        const mean = means[2 * (row >= HALF_TILE) + (col >= HALF_TILE)];
+        if (!mean) continue;
+        tree = mean[(row % HALF_TILE) * HALF_TILE + (col % HALF_TILE)];
+      }
+      // Never moves land below sea level.
+      if (tree > 0) out[i] = Math.max(dem[i] - CANOPY_SHARE * tree, Math.min(dem[i], 0));
+    }
+  return out;
+}
+const lowered = new WeakMap(); // elevation tile => last result and what it was made from
+// Elevation tiles with the trees taken out where the source is a surface model. Obstacles are
+// added on top of this ground, and heights above ground start from it. Without a canopy or
+// source tile the elevation stays as it is.
+export function groundTiles(tiles, { surface, trees, canopy }) {
+  if (!surface?.size) return tiles;
+  const out = new Map();
+  for (const [key, dem] of tiles) {
+    const mask = surface.get(key),
+      [x, y] = key.split("/").map(Number),
+      quarters = [0, 1, 2, 3].map((q) =>
+        trees?.get(2 * x + (q & 1) + "/" + (2 * y + (q >> 1))),
+      );
+    if (!mask || !(canopy || quarters.some(Boolean))) {
+      out.set(key, dem);
+      continue;
+    }
+    const parts = [mask, canopy, ...quarters];
+    let last = lowered.get(dem);
+    if (!last?.parts.every((part, i) => part === parts[i])) {
+      last = { parts, data: lowerGround(dem, mask, quarters, canopy, x, y) };
+      lowered.set(dem, last);
+    }
+    out.set(key, last.data);
+  }
+  return out;
 }
 
 let buildingUrl;
@@ -210,12 +319,14 @@ function pathTiles(points, z) {
   }
   return [...found.values()];
 }
-// Buildings and tree canopy for the model, loaded on demand around paths and areas.
+// Buildings, tree canopy and the kind of elevation data for the model, loaded on demand
+// around paths and areas.
 export class Obstacles {
   constructor(stores) {
     this.stores = stores ?? {
       buildings: new TileStore(fetchBuildings),
       trees: new TileStore(fetchCanopy, { max: 128, jobMax: 64, parallel: 4 }),
+      surface: new TileStore(fetchSurface),
     };
     this.use = { buildings: true, trees: true };
     this.canopy = null;
@@ -244,6 +355,7 @@ export class Obstacles {
       // An import covering both ends of a line, or opposite corners of an area, covers it all.
       if (!this.canopy || corners.some((p) => !this.importCovers(p)))
         add("trees", CANOPY_Z, "canopy");
+      add("surface", SURFACE_Z, "terrain source");
     }
     return { layers, wanted, failed, ready };
   }

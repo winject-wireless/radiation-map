@@ -1,4 +1,4 @@
-// Minimal Mapbox Vector Tile reader for building polygons.
+// Minimal Mapbox Vector Tile reader for polygons with one attribute.
 // Spec: https://github.com/mapbox/vector-tile-spec/tree/master/2.1
 class Reader {
   constructor(bytes) {
@@ -82,8 +82,9 @@ function polygons(commands) {
   }
   return out;
 }
-// Returns one { height, rings } per polygon. Rings are flat x, y lists in tile units of 4096.
-export function decodeBuildings(buffer) {
+// Returns one { value, rings } per polygon of a layer. value is the attribute named key,
+// undefined without one. Rings are flat x, y lists in tile units of 4096.
+export function decodePolygons(buffer, layerName, key) {
   const out = [];
   each(new Uint8Array(buffer), (field, layer) => {
     if (field !== 3) return;
@@ -99,11 +100,12 @@ export function decodeBuildings(buffer) {
       else if (f === 4) values.push(v);
       else if (f === 5) extent = v;
     });
-    if (name !== "building") return;
-    const number = (bytes) => {
-      let n = NaN;
+    if (name !== layerName) return;
+    const scalar = (bytes) => {
+      let n;
       each(bytes, (f, v) => {
-        if (f >= 2 && f <= 5) n = v;
+        if (f === 1) n = text(v);
+        else if (f >= 2 && f <= 5) n = v;
         else if (f === 6) n = zigzag(v);
       });
       return n;
@@ -118,16 +120,22 @@ export function decodeBuildings(buffer) {
         else if (f === 4) commands = packed(v);
       });
       if (type !== 3) continue;
-      let height = NaN;
+      let value;
       for (let i = 0; i + 1 < tags.length; i += 2)
-        if (keys[tags[i]] === "render_height") height = number(values[tags[i + 1]]);
+        if (keys[tags[i]] === key) value = scalar(values[tags[i + 1]]);
       for (const rings of polygons(commands)) {
         if (extent !== 4096)
           for (const r of rings)
             for (let i = 0; i < r.length; i++) r[i] = (r[i] * 4096) / extent;
-        out.push({ height, rings });
+        out.push({ value, rings });
       }
     }
   });
   return out;
+}
+export function decodeBuildings(buffer) {
+  return decodePolygons(buffer, "building", "render_height").map(({ value, rings }) => ({
+    height: typeof value === "number" ? value : NaN,
+    rings,
+  }));
 }
