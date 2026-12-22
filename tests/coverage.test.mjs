@@ -168,25 +168,34 @@ test("Half-power beam angle and omnidirectional default", () => {
     ) < 1e-8,
   );
 });
-test("Coverage turns a following antenna like the selected link", async () => {
+test("A following antenna stays aimed at its station across the grid", async () => {
   const beams = { beamH: 20, beamV: 8, azimuth: 200, tilt: 40 },
-    peer = { both: true, at: null },
-    third = { both: true, at: { lat: 0.01, lon: 0.007, z: 400 } },
-    flat = () => 10;
+    // Antennas of the stations followed by each end, above 10 m of flat ground.
+    candidate = { lat: 0.001, lon: 0.007, z: 40 },
+    origin = { lat: a.lat, lon: a.lon, z: 22 },
+    third = { lat: 0.01, lon: 0.007, z: 400 };
   for (const [trackA, trackB] of [
-    [peer, peer],
-    [third, peer],
-    [peer, third],
-    [{ ...third, both: false }, { ...peer, both: false }],
+    [{ both: true, at: candidate }, { both: true, at: origin }],
+    [{ both: false, at: candidate }, null],
+    [{ both: true, at: third }, null],
     [null, null],
   ]) {
-    const origin = { ...a, ...beams, track: trackA },
-      target = { ...b, ...beams, track: trackB, lat: 0.001, lon: 0.007 },
-      path = profilePoints(origin, target, 20).map((p) => ({ ...p, h: 10 })),
-      { ab, ba } = link(path, origin, target),
-      grid = await run({ a: origin, b: { ...target, lat: 5, lon: 5 } }, flat);
-    assert.equal(ab.pattern < 1e-9, trackA === peer && trackB === peer);
-    assert.ok(Math.abs(grid.outgoing[1] - ab.rx) < 0.0001);
-    assert.ok(Math.abs(grid.incoming[1] - ba.rx) < 0.0001);
+    const from = { ...a, ...beams, track: trackA },
+      radio = { ...b, ...beams, track: trackB },
+      grid = await run({ a: from, b: { ...radio, lat: 5, lon: 5 } }, () => 10),
+      // The first cell is off the direction to the candidate, the second at its place.
+      cells = [{ lat: -0.003, lon: 0.004 }, candidate].map(({ lat, lon }) => {
+        const p = { ...radio, lat, lon },
+          path = profilePoints(from, p, 20).map((q) => ({ ...q, h: 10 }));
+        return link(path, from, p);
+      });
+    cells.forEach(({ ab, ba }, i) => {
+      assert.ok(Math.abs(grid.outgoing[i] - ab.rx) < 0.0001);
+      assert.ok(Math.abs(grid.incoming[i] - ba.rx) < 0.0001);
+    });
+    if (trackB) {
+      assert.ok(cells[1].ab.pattern < 1e-6);
+      assert.ok(cells[0].ab.pattern > 20);
+    }
   }
 });

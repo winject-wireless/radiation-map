@@ -84,19 +84,19 @@ test("Horizontal and vertical beamwidths act in their own plane", () => {
 });
 test("A following antenna turns in azimuth only or in both axes", () => {
   const s = { lat: 0, lon: 0, azimuth: 10, tilt: 20 },
-    peer = { lat: 0, lon: 0.1, z: 1000 },
-    third = { lat: 0.1, lon: 0, z: 50 },
+    east = { lat: 0, lon: 0.1, z: 1000 },
+    north = { lat: 0.1, lon: 0, z: 50 },
     k = 4 / 3,
-    turn = (track, from = s) => aim({ ...from, track }, 100, peer, k);
+    turn = (track, from = s) => aim({ ...from, track }, 100, k);
   assert.deepEqual(turn(null), { azimuth: 10, tilt: 20 });
-  assert.deepEqual(turn({ both: true, at: null }), {
+  assert.deepEqual(turn({ both: true, at: east }), {
     azimuth: 90,
-    tilt: elevation(900, distance(s, peer), k),
+    tilt: elevation(900, distance(s, east), k),
   });
-  const azimuthOnly = turn({ both: false, at: null });
+  const azimuthOnly = turn({ both: false, at: east });
   near(azimuthOnly.azimuth, 90);
   assert.equal(azimuthOnly.tilt, 20);
-  const other = turn({ both: true, at: third });
+  const other = turn({ both: true, at: north });
   near(other.azimuth, 0);
   assert.ok(other.tilt < 0);
   // No direction at the same place, the entered angles stay.

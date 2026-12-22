@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=antenna-1";
+} from "./coverage-map.mjs?v=follow-1";
 import {
   metaTile,
   registerOverlays,
@@ -12,14 +12,14 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=antenna-1";
+} from "./overlays.mjs?v=follow-1";
 import {
   Obstacles,
   loadCanopy,
   obstructionSampler,
-} from "./obstacles.mjs?v=antenna-1";
+} from "./obstacles.mjs?v=follow-1";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=antenna-1";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=follow-1";
 import {
   R,
   C,
@@ -32,8 +32,8 @@ import {
   eirp,
   receiveGain,
   clamp,
-} from "./rf.mjs?v=antenna-1";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=antenna-1";
+} from "./rf.mjs?v=follow-1";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=follow-1";
 import {
   cleanStations,
   cleanView,
@@ -41,7 +41,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=antenna-1";
+} from "./workspace.mjs?v=follow-1";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -154,20 +154,18 @@ async function antennaAltitude(station) {
   const { u, v } = mercator(station);
   return altitude(station, terrainSampler(await terrain.prepare([station]))(u, v));
 }
-// Station i for a link or a coverage run with station j at the other end. An origin that
-// follows j turns to wherever j is, so in coverage it turns to every grid point.
-async function radio(i, j) {
+// Station i for a link or a coverage run. An origin that follows a station is aimed at the
+// place of that station, in coverage too, so the grid shows the beam in that direction.
+async function radio(i) {
   const target = followed(i),
     both = stations[i].followAxes === "both",
     s = { ...stations[i], freq: frequency(), track: null };
   // Without a beam the direction has no effect, so the elevation there is not needed.
   if (target < 0 || !(s.beamH || s.beamV)) return s;
-  s.track = { both, at: null };
-  if (target === j) return s;
   const at = { ...stations[target] },
     z = both ? await antennaAltitude(at) : 0;
   if (!Number.isFinite(z)) throw Error("Elevation unavailable at " + at.name);
-  s.track.at = { lat: at.lat, lon: at.lon, z };
+  s.track = { both, at: { lat: at.lat, lon: at.lon, z } };
   return s;
 }
 // Shows where a following origin points. Its fields are read-only then, and get the entered
@@ -185,7 +183,7 @@ async function updateAim() {
         [z, zAt] = await Promise.all([own, at].map(antennaAltitude));
       if (id !== readingRevision) return;
       at.z = zAt;
-      angles = aim(own, z, null, k);
+      angles = aim(own, z, k);
     }
     for (const [key, digits, follows] of [
       ["azimuth", 1, target >= 0],
@@ -219,7 +217,7 @@ function updateFollowLists() {
 // then every link is calculated again.
 async function pointLink(i, j) {
   const opts = options(),
-    [a, b] = await Promise.all([radio(i, j), radio(j, i)]),
+    [a, b] = await Promise.all([radio(i), radio(j)]),
     d = distance(a, b);
   if (d < 1 || d > 120000) return { result: null };
   const p = profilePoints(a, b, step());
@@ -472,7 +470,7 @@ function stopJob() {
   $("progress").hidden = true;
 }
 function refreshCoverage(dragging = false) {
-  // Only moving the candidate keeps earlier results. Outdated ones also go when automatic
+  // Only moving a candidate that is not followed keeps earlier results. Outdated ones also go when automatic
   // updates are off, after Cancel.
   if (coverageMap && coverageMap.key !== coverageKey()) {
     removeRaster();
@@ -1042,13 +1040,13 @@ function palette(value, min, max, invert = false) {
 const MAX_CELLS = 6e6; // per run, about 100 MB of results
 let coverageMap = null,
   canopyId = 0; // changes with the imported canopy
-// Everything the drawn cells depend on, except the candidate location: cell values, and the
-// size and grids of the area. Sensitivity only affects margins.
+// Everything the drawn cells depend on: cell values, and the size and grids of the area. The
+// candidate location counts only when the beam of the origin follows it. Sensitivity only
+// affects margins.
 function coverageKey() {
-  const values = (i, other) => {
+  const values = (i) => {
       const s = stations[i],
-        target = followed(i),
-        at = stations[target];
+        at = s.beamH || s.beamV ? stations[followed(i)] : null;
       return [
         s.agl,
         s.reference,
@@ -1059,7 +1057,7 @@ function coverageKey() {
         s.azimuth,
         s.tilt,
         at ? s.followAxes : null,
-        at && target !== other ? [at.lat, at.lon, at.agl, at.reference] : null,
+        at ? [at.lat, at.lon, at.agl, at.reference] : null,
       ];
     },
     [from, to] = [+$("origin").value, +$("candidate").value],
@@ -1067,8 +1065,8 @@ function coverageKey() {
   return JSON.stringify([
     origin.lat,
     origin.lon,
-    values(from, to),
-    values(to, from),
+    values(from),
+    values(to),
     frequency(),
     options(),
     step(),
@@ -1232,7 +1230,7 @@ async function runCoverage() {
   auto = true;
   const id = job,
     [origin, candidate] = [+$("origin").value, +$("candidate").value],
-    radios = Promise.all([radio(origin, candidate), radio(candidate, origin)]),
+    radios = Promise.all([radio(origin), radio(candidate)]),
     opts = options(),
     scales = coverageScales(),
     radius = coverageRadius(),
@@ -1311,7 +1309,7 @@ async function runCoverage() {
     };
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=antenna-1", import.meta.url),
+      new URL("./coverage-worker.mjs?v=follow-1", import.meta.url),
       {
         type: "module",
       },
