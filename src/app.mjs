@@ -32,6 +32,14 @@ import {
   clamp,
 } from "./rf.mjs?v=budget-1";
 import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=budget-1";
+import {
+  cleanStations,
+  cleanView,
+  clearWorkspace,
+  readWorkspace,
+  stores,
+  writeWorkspace,
+} from "./workspace.mjs?v=keep-1";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -77,6 +85,18 @@ const rxFields = [
   ["lnaGain", "LNA gain (dB)", 0, 60, 0.1],
   ["sensitivity", "RX threshold (dBm)", -160, 0, 1],
 ];
+// Inputs of the last visit, see saveWorkspace.
+const saved = readWorkspace(),
+  PAIRS = ["origin", "candidate", "from", "to"];
+stations.splice(
+  0,
+  Infinity,
+  ...cleanStations(saved.stations, [...stations], [
+    ["lat", -85, 85],
+    ["lon", -180, 180],
+    ...[...mountFields, ...txFields, ...rxFields].map(([key, , min, max]) => [key, min, max]),
+  ]),
+);
 let map,
   markers = [],
   lastResult = null,
@@ -237,6 +257,13 @@ function removeStation(i) {
 function stationInputs() {
   stations.forEach((_, i) => appendStation(i));
   $("candidate").value = $("to").value = "1";
+  for (const id of PAIRS) {
+    const i = saved.pairs?.[id];
+    if (stations[i]) $(id).value = String(i);
+  }
+  syncPair("origin", "candidate");
+  syncPair("from", "to");
+  if ($("from").value !== "0" || $("to").value !== "1") updateDirections();
   $("addStation").onclick = () => {
     const pos = map?.getCenter() ?? { lat: 9.64, lng: 123.855 };
     const i = stations.length;
@@ -574,7 +601,7 @@ function setVisibility(id, visible) {
   if (map?.getLayer(id))
     map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
 }
-let activeBasemap = "liberty",
+let activeBasemap = "liberty", // set from the saved inputs below
   basemapRevision = 0;
 function applyBasemap(name, style) {
   // setTerrain throws while a style is loading, and there is no terrain to drop then.
@@ -816,8 +843,7 @@ function initMap() {
     map = new maplibregl.Map({
       container: "map",
       style: basemapStyle(activeBasemap),
-      center: [123.855, 9.64],
-      zoom: 11.8,
+      ...cleanView(saved.view, { center: [123.855, 9.64], zoom: 11.8 }),
       maxZoom: 19,
       renderWorldCopies: false,
     });
@@ -1036,7 +1062,8 @@ function updateScaleControls() {
 for (const id of ["rssiMin", "rssiMax", "rssiThreshold"])
   $(id).onchange = renderCoverage;
 $("metric").addEventListener("change", updateScaleControls);
-// Restore markup defaults before reading any settings, including on a cache-bypassing reload.
+// Start from the markup defaults, not from what the browser puts back into the form. Then
+// apply the inputs of the last visit.
 for (const el of document.querySelectorAll("input,select")) {
   if (el.tagName === "SELECT")
     el.selectedIndex = Math.max(
@@ -1046,6 +1073,29 @@ for (const el of document.querySelectorAll("input,select")) {
   else if (el.type === "checkbox") el.checked = el.defaultChecked;
   else el.value = el.defaultValue;
 }
+// Inputs with a fixed id, except stations, imported files and the ArcGIS key.
+const FIELDS = [
+  ...["metric", "radius", "levels", "gridMin", "gridMax"],
+  ...["rssiMin", "rssiMax", "rssiThreshold"],
+  ...["useBuildings", "useTrees", "frequency", "model", "step", "kfactor"],
+  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible"],
+  ...["elevation", "elevationAlpha", "vegetation", "vegetationAlpha"],
+];
+for (const id of FIELDS) {
+  const el = $(id),
+    value = saved.fields?.[id];
+  if (el.type === "checkbox") {
+    if (typeof value === "boolean") el.checked = value;
+  } else if (typeof value !== "string") continue;
+  else if (el.tagName === "SELECT") {
+    if ([...el.options].some((o) => o.value === value)) el.value = value;
+  } else {
+    el.value = value;
+    if (el.min) normalizeNumber(id);
+  }
+}
+activeBasemap = $("basemap").value;
+obstacles.use = { buildings: $("useBuildings").checked, trees: $("useTrees").checked };
 $("run").disabled = false;
 updateScaleControls();
 // Cell sizes in multiples of the finest grid. Shows the sizes really used.
@@ -1236,9 +1286,61 @@ for (const [a, b] of [
     }
   };
 }
+// Everything the user entered, without results and imported files.
+function saveWorkspace(to = stores()) {
+  // Take over a number still being typed. Leaving the field triggers its change event.
+  const typing = document.activeElement;
+  if (typing?.type === "number") {
+    typing.blur();
+    typing.focus({ preventScroll: true });
+  }
+  const fields = { ...saved.fields };
+  for (const id of FIELDS) {
+    const el = $(id);
+    if (el.type === "checkbox") {
+      if (!el.disabled) fields[id] = el.checked;
+    } else fields[id] = el.value;
+  }
+  // The field shows a fixed 5 m while obstacles are used.
+  if ($("step").disabled) fields.step = previousStep;
+  // Esri HD needs its key again, so the next visit starts with the default map.
+  fields.basemap = activeBasemap === "esri" ? "liberty" : activeBasemap;
+  const state = {
+    stations,
+    pairs: Object.fromEntries(PAIRS.map((id) => [id, +$(id).value])),
+    fields,
+    view: map
+      ? {
+          center: map.getCenter().toArray(),
+          zoom: map.getZoom(),
+          bearing: map.getBearing(),
+          pitch: map.getPitch(),
+        }
+      : saved.view,
+  };
+  writeWorkspace(state, to);
+}
+let keepInputs = true;
 window.addEventListener("pagehide", (e) => {
+  if (keepInputs) {
+    // A tab closed in the background must not replace the inputs used last in another tab.
+    // It has saved its own already, when it was hidden.
+    saveWorkspace(
+      document.visibilityState === "hidden" ? stores(["sessionStorage"]) : stores(),
+    );
+  }
   if (!e.persisted) stopJob();
 });
+// Mobile browsers can close a page in the background without another event.
+document.addEventListener("visibilitychange", () => {
+  if (keepInputs && document.visibilityState === "hidden") saveWorkspace();
+});
+$("reset").onclick = () => {
+  if (!confirm("Remove all stations and settings, and start with the defaults?")) return;
+  keepInputs = false;
+  clearWorkspace();
+  location.reload();
+};
 
 $("fit").onclick = () => {
   if (!map) return;
