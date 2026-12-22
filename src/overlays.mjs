@@ -1,9 +1,9 @@
-import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=antenna-1";
+import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=follow-1";
 import {
   CANOPY_SIZE,
   CANOPY_Z,
   importedHeight,
-} from "./obstacles.mjs?v=antenna-1";
+} from "./obstacles.mjs?v=follow-1";
 
 export const ramps = {
   elevation: [

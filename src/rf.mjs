@@ -72,12 +72,12 @@ export function elevation(rise, d, k) {
 }
 // Direction of the antenna peak of station s, antenna altitude z in metres, as { azimuth, tilt }
 // in degrees. s.track turns the antenna towards a followed station: `at` is its antenna
-// { lat, lon, z }, null for the other end of the link. `both` includes elevation, otherwise
-// the tilt of the station is kept. Two stations at one place have no direction.
-export function aim(s, z, peer, k) {
+// { lat, lon, z }. `both` includes elevation, otherwise the tilt of the station is kept. Two
+// stations at one place have no direction.
+export function aim(s, z, k) {
   const { azimuth, tilt, track } = s;
   if (!track) return { azimuth, tilt };
-  const at = track.at ?? peer,
+  const { at } = track,
     d = distance(s, at);
   if (d < 1) return { azimuth, tilt };
   return {
@@ -157,13 +157,8 @@ function oneWay(g, a, b, model, k, reverse) {
     loss = free + diff;
   const el = elevation(end - start, g.d, k);
   const pattern =
-    beamLoss(a, b, el, aim(a, start, { lat: b.lat, lon: b.lon, z: end }, k)) +
-    beamLoss(
-      b,
-      a,
-      elevation(start - end, g.d, k),
-      aim(b, end, { lat: a.lat, lon: a.lon, z: start }, k),
-    );
+    beamLoss(a, b, el, aim(a, start, k)) +
+    beamLoss(b, a, elevation(start - end, g.d, k), aim(b, end, k));
   const rx = eirp(a) - loss - pattern + receiveGain(b);
   return {
     rx,
