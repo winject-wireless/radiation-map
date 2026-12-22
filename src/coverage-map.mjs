@@ -1,5 +1,5 @@
-import { R } from "./rf.mjs?v=wide-radius";
-import { mercator, unproject } from "./terrain.mjs?v=wide-radius";
+import { R } from "./rf.mjs?v=longley-rice";
+import { mercator, unproject } from "./terrain.mjs?v=longley-rice";
 
 const CIRCLE = 1.2, // outer circle radius relative to the inner semi-major axis
   CHUNK = 64,

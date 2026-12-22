@@ -1,7 +1,7 @@
-import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=wide-radius";
-import { decodeBuildings } from "./mvt.mjs?v=wide-radius";
-import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=wide-radius";
-import { TileStore } from "./tiles.mjs?v=wide-radius";
+import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=longley-rice";
+import { decodeBuildings } from "./mvt.mjs?v=longley-rice";
+import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=longley-rice";
+import { TileStore } from "./tiles.mjs?v=longley-rice";
 
 export const BUILDING_Z = 14,
   CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile
