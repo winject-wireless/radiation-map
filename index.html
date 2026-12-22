@@ -10,7 +10,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=follow-1" />
+    <link rel="stylesheet" href="./style.css?v=antenna-2" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -19,7 +19,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=follow-1"></script>
+    <script type="module" src="./src/app.mjs?v=antenna-2"></script>
   </head>
   <body>
     <header>
@@ -104,7 +104,7 @@
           ><progress id="progress" max="1" value="0" hidden></progress>
         </section>
         <section>
-          <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Single knife-edge estimate. No multipath or foliage penetration. RSSI = TX power + antenna gain at both ends − losses + LNA gain. LNA noise figure is not modeled. Antenna gains are peak values; optional horizontal and vertical beamwidths add reciprocal roll-off. AMSL follows the DEM datum. Obstacles may duplicate surface elevation. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
+          <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Single knife-edge estimate. No multipath or foliage penetration. RSSI = TX power + antenna gain at both ends − losses + LNA gain. LNA noise figure is not modeled. An idealized antenna has its full gain in every direction. For a directional antenna the gain is the peak value; horizontal and vertical beamwidths add reciprocal roll-off. AMSL follows the DEM datum. Obstacles may duplicate surface elevation. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
 <details class="obstacles"><summary>Buildings &amp; vegetation</summary>
           <label class="check"><input autocomplete="off" id="useBuildings" type="checkbox" checked>OSM buildings</label>
           <label class="check"><input autocomplete="off" id="useTrees" type="checkbox" checked>Meta tree canopy</label>

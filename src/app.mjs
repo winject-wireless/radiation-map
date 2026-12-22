@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=follow-1";
+} from "./coverage-map.mjs?v=antenna-2";
 import {
   metaTile,
   registerOverlays,
@@ -12,14 +12,14 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=follow-1";
+} from "./overlays.mjs?v=antenna-2";
 import {
   Obstacles,
   loadCanopy,
   obstructionSampler,
-} from "./obstacles.mjs?v=follow-1";
+} from "./obstacles.mjs?v=antenna-2";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=follow-1";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=antenna-2";
 import {
   R,
   C,
@@ -31,9 +31,10 @@ import {
   link,
   eirp,
   receiveGain,
+  hasBeam,
   clamp,
-} from "./rf.mjs?v=follow-1";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=follow-1";
+} from "./rf.mjs?v=antenna-2";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=antenna-2";
 import {
   cleanStations,
   cleanView,
@@ -41,7 +42,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=follow-1";
+} from "./workspace.mjs?v=antenna-2";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -63,8 +64,9 @@ stations.forEach((station, i) =>
   Object.assign(station, {
     name: "AB"[i],
     reference: "AGL",
-    beamH: 0,
-    beamV: 0,
+    antenna: "ideal", // omnidirectional, or "directional" with the settings below
+    beamH: 30,
+    beamV: 30,
     azimuth: 0,
     tilt: 0,
     follow: "", // name of the station the antenna is aimed at
@@ -78,8 +80,8 @@ const heightFields = [["agl", "Height (m)", 0, 10000, 1]];
 // One antenna per station, used for TX and RX.
 const gainFields = [["gain", "Gain (dBi)", -30, 60, 0.1]],
   beamFields = [
-    ["beamH", "H beam ° (0 omni)", 0, 360, 0.1, "Full horizontal half-power beamwidth. 0 has no horizontal roll-off."],
-    ["beamV", "V beam ° (0 omni)", 0, 180, 0.1, "Full vertical half-power beamwidth. 0 has no vertical roll-off."],
+    ["beamH", "H beam ° (0 = all)", 0, 360, 0.1, "Full horizontal half-power beamwidth. 0 has no horizontal roll-off."],
+    ["beamV", "V beam ° (0 = all)", 0, 180, 0.1, "Full vertical half-power beamwidth. 0 has no vertical roll-off."],
   ],
   aimFields = [
     ["azimuth", "Azimuth (°)", 0, 360, 0.1],
@@ -137,10 +139,10 @@ function updateDirections() {
   $("dirAB").textContent = a + " → " + b + " · RX at " + b;
   $("dirBA").textContent = b + " → " + a + " · RX at " + a;
 }
-// Index of the station that station i follows, or -1. Only the origin can follow. Another
-// station keeps its choice for when it becomes the origin.
+// Index of the station that station i follows, or -1. Only a directional antenna of the
+// origin can follow. Another station keeps its choice for when it becomes the origin.
 const followed = (i) =>
-  i === +$("origin").value
+  i === +$("origin").value && stations[i].antenna === "directional"
     ? stations.findIndex((s) => s.name === stations[i].follow)
     : -1;
 // Moving or changing station i changes the coverage.
@@ -161,7 +163,7 @@ async function radio(i) {
     both = stations[i].followAxes === "both",
     s = { ...stations[i], freq: frequency(), track: null };
   // Without a beam the direction has no effect, so the elevation there is not needed.
-  if (target < 0 || !(s.beamH || s.beamV)) return s;
+  if (target < 0 || !hasBeam(s)) return s;
   const at = { ...stations[target] },
     z = both ? await antennaAltitude(at) : 0;
   if (!Number.isFinite(z)) throw Error("Elevation unavailable at " + at.name);
@@ -197,13 +199,16 @@ async function updateAim() {
     }
   }
 }
-// The card of the origin has the choice of all other stations.
-function updateFollowLists() {
+// Beam and direction show for a directional antenna only. The card of the origin has the
+// choice of all other stations to follow.
+function updateAntennaControls() {
   [...$("stations").children].forEach((card, i) => {
+    card.querySelector('[data-key="antenna"]').value = stations[i].antenna;
+    card.querySelector(".directional").hidden = stations[i].antenna !== "directional";
     card.querySelector(".follow").hidden = i !== +$("origin").value;
     const list = card.querySelector('[data-key="follow"]');
     list.replaceChildren(
-      new Option("None", ""),
+      new Option("Not following", ""),
       ...stations.filter((_, j) => j !== i).map((s) => new Option(s.name, s.name)),
     );
     list.value = stations[i].follow;
@@ -293,18 +298,21 @@ function appendStation(i) {
     `<div class="location"><span class="point ${name}">${name}</span><label>Location <output id="reading${i}"></output><input autocomplete="off" readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
   <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button></div>
   <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(heightFields)}</div>
-  <fieldset><legend>Antenna</legend><div class="fieldrow">${inputs(gainFields)}</div><div class="fieldrow">${inputs(beamFields)}</div>
+  <fieldset><legend>Antenna</legend><div class="fieldrow"><label title="Idealized: the full gain in every direction. Directional: a beam with a width and a direction.">Type<select autocomplete="off" data-radio="${i}" data-key="antenna"><option value="ideal">Idealized</option><option value="directional">Directional</option></select></label>${inputs(gainFields)}</div>
+  <div class="directional"><div class="fieldrow">${inputs(beamFields)}</div>
   <div class="fieldrow follow"><label title="Keeps the antenna of the origin aimed at another station">Follow station<select autocomplete="off" data-radio="${i}" data-key="follow"></select></label><label>Follow with<select autocomplete="off" data-radio="${i}" data-key="followAxes"><option value="both">Both axes</option><option value="azimuth">Azimuth only</option></select></label></div>
-  <div class="fieldrow">${inputs(aimFields)}</div></fieldset>
+  <div class="fieldrow">${inputs(aimFields)}</div></div></fieldset>
   <fieldset><legend>TX <output id="eirp${i}" title="Peak EIRP: TX power plus antenna gain"></output></legend><div class="fieldrow">${inputs(txFields)}</div></fieldset>
-  <fieldset><legend>RX <output id="receiveGain${i}" title="Antenna gain plus LNA gain"></output></legend><div class="fieldrow">${inputs(rxFields)}</div></fieldset>${i > 1 ? `<button class="remove" id="remove${i}">Remove station ${name}</button>` : ""}</div></details>`;
+  <fieldset><legend>RX <output id="receiveGain${i}" title="Antenna gain plus LNA gain"></output></legend><div class="fieldrow">${inputs(rxFields)}</div></fieldset>
+  <div class="buttons"><button id="duplicate${i}" title="Add a station with the settings of ${name}">Duplicate ${name}</button>${i > 1 ? `<button id="remove${i}">Remove ${name}</button>` : ""}</div></div></details>`;
   $("stations").append(d);
   $("pin" + i).onclick = () => (pin === i ? cancelPin() : arm(i));
+  $("duplicate" + i).onclick = () => addStation(stations[i]);
   if (i > 1) $("remove" + i).onclick = () => removeStation(i);
   const field = (key) => d.querySelector(`[data-key="${key}"]`);
   field("reference").value = stations[i].reference;
   if (stations[i].reference === "AMSL") field("agl").min = -500;
-  updateFollowLists();
+  updateAntennaControls();
   updateMarker(i);
   updateBudget(i);
   if (map && !markers[i]) addMarker(i);
@@ -312,6 +320,16 @@ function appendStation(i) {
 function updateBudget(i) {
   $("eirp" + i).textContent = "EIRP " + f(eirp(stations[i])) + " dBm";
   $("receiveGain" + i).textContent = "Gain " + f(receiveGain(stations[i])) + " dB";
+}
+// New station with the given settings, at the map center until it is placed.
+function addStation(settings) {
+  const { lat, lng } = map?.getCenter() ?? { lat: 9.64, lng: 123.855 },
+    i = stations.length;
+  stations.push({ ...settings, name: freeName(), lat, lon: lng });
+  appendStation(i);
+  arm(i);
+  unplaced = stations[i];
+  updateReadings();
 }
 // A and B always exist. Later stations shift down one index, so cards and lists are rebuilt.
 function removeStation(i) {
@@ -336,7 +354,7 @@ function removeStation(i) {
     const fallback = chosen[k ^ 1] === stations[0] ? 1 : 0;
     $(id).value = String(kept >= 0 ? kept : fallback);
   });
-  updateFollowLists();
+  updateAntennaControls();
   updateDirections();
   updateReadings();
   if (chosen.slice(2).includes(removed)) resetResult("Updating link…");
@@ -351,27 +369,16 @@ function stationInputs() {
   }
   syncPair("origin", "candidate");
   syncPair("from", "to");
-  updateFollowLists();
+  updateAntennaControls();
   if ($("from").value !== "0" || $("to").value !== "1") updateDirections();
-  $("addStation").onclick = () => {
-    const pos = map?.getCenter() ?? { lat: 9.64, lng: 123.855 };
-    const i = stations.length;
-    stations.push({
+  $("addStation").onclick = () =>
+    addStation({
       ...stations[1],
-      name: freeName(),
       reference: "AGL",
       agl: 10,
-      beamH: 0,
-      beamV: 0,
+      antenna: "ideal",
       follow: "",
-      lat: pos.lat,
-      lon: pos.lng,
     });
-    appendStation(i);
-    arm(i);
-    unplaced = stations[i];
-    updateReadings();
-  };
   $("stations").addEventListener("change", (e) => {
     const t = e.target;
     if (!t.dataset.radio) return;
@@ -383,7 +390,7 @@ function stationInputs() {
         const height = t.closest("article").querySelector('[data-key="agl"]');
         height.min = t.value === "AMSL" ? -500 : 0;
         height.value = station.agl = Math.max(+height.min, station.agl);
-      } else updateFollowLists();
+      } else updateAntennaControls();
     } else if (Number.isFinite(t.valueAsNumber))
       station[key] = clamp(t.valueAsNumber, +t.min, +t.max);
     t.value = station[key];
@@ -1046,16 +1053,14 @@ let coverageMap = null,
 function coverageKey() {
   const values = (i) => {
       const s = stations[i],
-        at = s.beamH || s.beamV ? stations[followed(i)] : null;
+        beam = hasBeam(s),
+        at = beam ? stations[followed(i)] : null;
       return [
         s.agl,
         s.reference,
         eirp(s),
         receiveGain(s),
-        s.beamH,
-        s.beamV,
-        s.azimuth,
-        s.tilt,
+        beam ? [s.beamH, s.beamV, s.azimuth, s.tilt] : null,
         at ? s.followAxes : null,
         at ? [at.lat, at.lon, at.agl, at.reference] : null,
       ];
@@ -1309,7 +1314,7 @@ async function runCoverage() {
     };
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=follow-1", import.meta.url),
+      new URL("./coverage-worker.mjs?v=antenna-2", import.meta.url),
       {
         type: "module",
       },
@@ -1389,7 +1394,7 @@ for (const [a, b] of [
     syncPair(a, b);
     if (a === "origin" || a === "candidate") {
       // Choosing the origin as candidate changes the origin too.
-      updateFollowLists();
+      updateAntennaControls();
       schedule();
     } else {
       updateDirections();
