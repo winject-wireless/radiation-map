@@ -9,7 +9,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=scale-1" />
+    <link rel="stylesheet" href="./style.css?v=notes-1" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -18,7 +18,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=scale-1"></script>
+    <script type="module" src="./src/app.mjs?v=notes-1"></script>
   </head>
   <body>
     <header>
@@ -106,7 +106,7 @@
           ><progress id="progress" max="1" value="0" hidden></progress>
         </section>
         <section>
-          <h2>Propagation <button type="button" id="help" title="Model notes" aria-label="Model notes">ⓘ</button></h2>
+          <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Preview model: no clutter or multipath. Not a control-link safety assurance. Receive gain is 0 dBi. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
 <label>Frequency (MHz)<input id="frequency" type="number" min="20" max="20000" value="915" step="1"></label>
           <label
             >Model<select id="model">
@@ -227,7 +227,7 @@
         </div>
       </div>
     </main>
-    <dialog id="modelHelp" class="credential-dialog"><h2>Model notes</h2><p>Preview model, no clutter or multipath. Not a control-link safety assurance.</p><p>Receive gain is 0 dBi. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</p><form method="dialog"><button>Close</button></form></dialog><dialog id="esriDialog" class="credential-dialog">
+    <dialog id="esriDialog" class="credential-dialog">
       <form id="esriForm">
         <h2>Esri Satellite HD</h2>
         <p>

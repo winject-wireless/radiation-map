@@ -867,3 +867,8 @@ button:hover {
     bottom: 85px;
   }
 }
+
+.model-note {position:relative;display:inline-flex;vertical-align:middle;margin-left:4px;}
+.model-note button {border:0;background:transparent;color:var(--muted);padding:2px 5px;font-size:14px;}
+.model-note [role="tooltip"] {display:none;position:absolute;top:100%;left:-100px;width:220px;max-width:calc(100vw - 40px);z-index:20;padding:10px 12px;border:1px solid var(--edge);border-radius:8px;background:#101b29;color:var(--text);font-size:12px;font-weight:400;line-height:1.5;box-shadow:0 6px 20px #0008;}
+.model-note:hover [role="tooltip"],.model-note:focus-within [role="tooltip"] {display:block;}

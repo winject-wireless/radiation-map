@@ -797,4 +797,4 @@ window.addEventListener("load", initMap, { once: true });
 if (document.readyState === "complete") initMap();
 recompute();
 
-$("help").onclick=()=> $("modelHelp").showModal();
+
