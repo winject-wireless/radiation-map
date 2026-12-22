@@ -38,7 +38,9 @@ export function clearWorkspace(from = stores()) {
     }
 }
 // Saved stations with every value checked. limits lists [key, min, max]. A missing or
-// invalid value takes the default of that station. A and B always exist.
+// invalid value takes the default of that station. A and B always exist. Inputs saved
+// before the antenna was shared have a TX and an RX gain, the TX gain is kept. An older
+// single beamwidth applies to both planes. A station can only follow another saved one.
 export function cleanStations(saved, defaults, limits) {
   if (!Array.isArray(saved) || saved.length < defaults.length) return defaults;
   const names = new Set(),
@@ -52,14 +54,24 @@ export function cleanStations(saved, defaults, limits) {
     if (names.has(station.name)) return;
     names.add(station.name);
     station.reference = s?.reference === "AMSL" ? "AMSL" : "AGL";
+    station.follow = s?.follow;
+    station.followAxes = s?.followAxes === "azimuth" ? "azimuth" : "both";
+    const values = {
+      ...s,
+      gain: s?.gain ?? s?.txGain,
+      beamH: s?.beamH ?? s?.beam,
+      beamV: s?.beamV ?? s?.beam,
+    };
     for (const [key, min, max] of limits)
-      if (Number.isFinite(s?.[key]))
+      if (Number.isFinite(values[key]))
         station[key] = Math.max(
           key === "agl" && station.reference === "AMSL" ? -500 : min,
-          Math.min(max, s[key]),
+          Math.min(max, values[key]),
         );
     stations.push(station);
   });
+  for (const s of stations)
+    if (s.follow === s.name || !names.has(s.follow)) s.follow = "";
   return stations;
 }
 // Map position in MapLibre options, or the default for anything incomplete.

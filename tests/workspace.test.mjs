@@ -40,6 +40,8 @@ const defaults = ["A", "B"].map((name) => ({
   lon: 123,
   agl: 20,
   txPower: 29,
+  follow: "",
+  followAxes: "both",
 }));
 test("A tab reads its own inputs first, a new tab the last ones used", () => {
   const first = store(),
@@ -68,8 +70,8 @@ test("Blocked, broken and outdated storage gives an empty workspace", () => {
 test("Saved stations survive a round trip, invalid values do not", () => {
   const saved = [
     { ...defaults[0], lat: 10.5, reference: "AMSL", agl: -120 },
-    { ...defaults[1], txPower: 10 },
-    { ...defaults[1], name: "D", lon: 124 },
+    { ...defaults[1], txPower: 10, follow: "D", followAxes: "azimuth" },
+    { ...defaults[1], name: "D", lon: 124, follow: "A" },
   ];
   assert.deepEqual(
     cleanStations(JSON.parse(JSON.stringify(saved)), defaults, limits),
@@ -93,6 +95,37 @@ test("Saved stations survive a round trip, invalid values do not", () => {
   ]);
   for (const bad of [undefined, null, "AB", [defaults[0]]])
     assert.equal(cleanStations(bad, defaults, limits), defaults);
+});
+test("Separate TX and RX gains of an older version become one antenna gain", () => {
+  const gains = [...limits, ["gain", -30, 60]],
+    before = defaults.map((s) => ({ ...s, gain: 2 })),
+    old = defaults.map((s, i) => ({ ...s, txGain: [8, 90][i], rxGain: 5 }));
+  assert.deepEqual(
+    cleanStations(old, before, gains).map((s) => s.gain),
+    [8, 60],
+  );
+  // The new value wins, and nothing saved gives the default.
+  assert.equal(cleanStations([{ ...old[0], gain: 3 }, old[1]], before, gains)[0].gain, 3);
+  assert.equal(cleanStations(defaults, before, gains)[0].gain, 2);
+});
+test("An older single beamwidth applies to both planes", () => {
+  const beams = [...limits, ["beamH", 0, 360], ["beamV", 0, 180]],
+    before = defaults.map((s) => ({ ...s, beamH: 0, beamV: 0 })),
+    old = defaults.map((s, i) => ({ ...s, beam: [30, 200][i] })),
+    widths = (saved) => cleanStations(saved, before, beams).map((s) => [s.beamH, s.beamV]);
+  assert.deepEqual(widths(old), [[30, 30], [200, 180]]);
+  assert.deepEqual(widths([{ ...old[0], beamH: 60, beamV: 7 }, defaults[1]]), [[60, 7], [0, 0]]);
+});
+test("A station follows only another saved station", () => {
+  const follow = (...values) =>
+    cleanStations(
+      defaults.map((s, i) => ({ ...s, follow: values[i] })),
+      defaults,
+      limits,
+    ).map((s) => s.follow);
+  assert.deepEqual(follow("B", "A"), ["B", "A"]);
+  assert.deepEqual(follow("A", "C"), ["", ""]);
+  assert.deepEqual(follow(undefined, { name: "A" }), ["", ""]);
 });
 test("An incomplete map position gives the default", () => {
   const view = { center: [10, 60], zoom: 9, bearing: 20, pitch: 0 },

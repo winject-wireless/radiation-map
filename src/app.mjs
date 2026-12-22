@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=budget-1";
+} from "./coverage-map.mjs?v=antenna-1";
 import {
   metaTile,
   registerOverlays,
@@ -12,26 +12,28 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=budget-1";
+} from "./overlays.mjs?v=antenna-1";
 import {
   Obstacles,
   loadCanopy,
   obstructionSampler,
-} from "./obstacles.mjs?v=budget-1";
+} from "./obstacles.mjs?v=antenna-1";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=budget-1";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=antenna-1";
 import {
   R,
   C,
   distance,
+  aim,
+  altitude,
   bearing,
   profilePoints,
   link,
   eirp,
   receiveGain,
   clamp,
-} from "./rf.mjs?v=budget-1";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=budget-1";
+} from "./rf.mjs?v=antenna-1";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=antenna-1";
 import {
   cleanStations,
   cleanView,
@@ -39,7 +41,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=keep-1";
+} from "./workspace.mjs?v=antenna-1";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -61,27 +63,31 @@ stations.forEach((station, i) =>
   Object.assign(station, {
     name: "AB"[i],
     reference: "AGL",
-    beam: 0,
+    beamH: 0,
+    beamV: 0,
     azimuth: 0,
     tilt: 0,
-    txGain: 2,
-    rxGain: 2,
+    follow: "", // name of the station the antenna is aimed at
+    followAxes: "both", // or "azimuth"
+    gain: 2,
     lnaGain: 0,
     sensitivity: -120,
   }),
 );
-const mountFields = [
-  ["agl", "Height (m)", 0, 10000, 1],
-  ["beam", "Beamwidth ° (0 omni)", 0, 360, 1],
-  ["azimuth", "Azimuth (°)", 0, 360, 0.1],
-  ["tilt", "Elevation (°)", -90, 90, 0.1],
-];
-const txFields = [
-  ["txPower", "TX power (dBm)", -50, 70, 0.1],
-  ["txGain", "Antenna gain (dBi)", -30, 60, 0.1],
-];
+const heightFields = [["agl", "Height (m)", 0, 10000, 1]];
+// One antenna per station, used for TX and RX.
+const gainFields = [["gain", "Gain (dBi)", -30, 60, 0.1]],
+  beamFields = [
+    ["beamH", "H beam ° (0 omni)", 0, 360, 0.1, "Full horizontal half-power beamwidth. 0 has no horizontal roll-off."],
+    ["beamV", "V beam ° (0 omni)", 0, 180, 0.1, "Full vertical half-power beamwidth. 0 has no vertical roll-off."],
+  ],
+  aimFields = [
+    ["azimuth", "Azimuth (°)", 0, 360, 0.1],
+    ["tilt", "Elevation (°)", -90, 90, 0.1],
+  ],
+  antennaFields = [...gainFields, ...beamFields, ...aimFields];
+const txFields = [["txPower", "TX power (dBm)", -50, 70, 0.1]];
 const rxFields = [
-  ["rxGain", "Antenna gain (dBi)", -30, 60, 0.1],
   ["lnaGain", "LNA gain (dB)", 0, 60, 0.1],
   ["sensitivity", "RX threshold (dBm)", -160, 0, 1],
 ];
@@ -94,7 +100,7 @@ stations.splice(
   ...cleanStations(saved.stations, [...stations], [
     ["lat", -85, 85],
     ["lon", -180, 180],
-    ...[...mountFields, ...txFields, ...rxFields].map(([key, , min, max]) => [key, min, max]),
+    ...[...heightFields, ...antennaFields, ...txFields, ...rxFields].map(([key, , min, max]) => [key, min, max]),
   ]),
 );
 let map,
@@ -131,13 +137,88 @@ function updateDirections() {
   $("dirAB").textContent = a + " → " + b + " · RX at " + b;
   $("dirBA").textContent = b + " → " + a + " · RX at " + a;
 }
+// Index of the station that station i follows, or -1. Only the origin can follow. Another
+// station keeps its choice for when it becomes the origin.
+const followed = (i) =>
+  i === +$("origin").value
+    ? stations.findIndex((s) => s.name === stations[i].follow)
+    : -1;
+// Moving or changing station i changes the coverage.
+const inCoverage = (i) =>
+  [+$("origin").value, +$("candidate").value].some(
+    (j) => j === i || followed(j) === i,
+  );
+// Antenna altitude in metres, NaN without elevation data.
+async function antennaAltitude(station) {
+  if (station.reference === "AMSL") return station.agl;
+  const { u, v } = mercator(station);
+  return altitude(station, terrainSampler(await terrain.prepare([station]))(u, v));
+}
+// Station i for a link or a coverage run with station j at the other end. An origin that
+// follows j turns to wherever j is, so in coverage it turns to every grid point.
+async function radio(i, j) {
+  const target = followed(i),
+    both = stations[i].followAxes === "both",
+    s = { ...stations[i], freq: frequency(), track: null };
+  if (target < 0) return s;
+  s.track = { both, at: null };
+  if (target === j) return s;
+  const at = { ...stations[target] },
+    z = both ? await antennaAltitude(at) : 0;
+  if (!Number.isFinite(z)) throw Error("Elevation unavailable at " + at.name);
+  s.track.at = { lat: at.lat, lon: at.lon, z };
+  return s;
+}
+// Shows where a following origin points. Its fields are read-only then, and get the entered
+// angles back afterwards.
+async function updateAim() {
+  const id = readingRevision,
+    { k } = options();
+  for (let i = 0; i < stations.length; i++) {
+    const s = stations[i],
+      target = followed(i);
+    let angles = s;
+    if (target >= 0) {
+      const at = { ...stations[target] },
+        own = { ...s, track: { both: s.followAxes === "both", at } },
+        [z, zAt] = await Promise.all([own, at].map(antennaAltitude));
+      if (id !== readingRevision) return;
+      at.z = zAt;
+      angles = aim(own, z, null, k);
+    }
+    for (const [key, digits, follows] of [
+      ["azimuth", 1, target >= 0],
+      ["tilt", 2, target >= 0 && s.followAxes === "both"],
+    ]) {
+      const el = document.querySelector(`[data-radio="${i}"][data-key="${key}"]`);
+      if (follows)
+        el.value = Number.isFinite(angles[key]) ? +angles[key].toFixed(digits) % 360 : "";
+      else if (el.disabled) el.value = s[key];
+      el.disabled = follows;
+    }
+  }
+}
+// The card of the origin has the choice of all other stations.
+function updateFollowLists() {
+  [...$("stations").children].forEach((card, i) => {
+    card.querySelector(".follow").hidden = i !== +$("origin").value;
+    const list = card.querySelector('[data-key="follow"]');
+    list.replaceChildren(
+      new Option("None", ""),
+      ...stations.filter((_, j) => j !== i).map((s) => new Option(s.name, s.name)),
+    );
+    list.value = stations[i].follow;
+    const axes = card.querySelector('[data-key="followAxes"]');
+    axes.value = stations[i].followAxes;
+    axes.disabled = !stations[i].follow;
+  });
+}
 // Exact link with each station's own height, power and beam. result is null when
 // unavailable. Obstacles use the tiles loaded so far: missing ones are requested,
 // then every link is calculated again.
 async function pointLink(i, j) {
-  const a = { ...stations[i], freq: frequency() },
-    b = { ...stations[j], freq: frequency() },
-    opts = options(),
+  const opts = options(),
+    [a, b] = await Promise.all([radio(i, j), radio(j, i)]),
     d = distance(a, b);
   if (d < 1 || d > 120000) return { result: null };
   const p = profilePoints(a, b, step());
@@ -173,6 +254,7 @@ let readingRevision = 0;
 async function updateReadings() {
   const id = ++readingRevision,
     origin = +$("origin").value;
+  updateAim();
   for (let i = 0; i < stations.length; i++) {
     let reading = "origin";
     if (i !== origin) {
@@ -202,8 +284,8 @@ function appendStation(i) {
   const inputs = (fields) =>
     fields
       .map(
-        ([key, label, min, max, step]) =>
-          `<label>${label}<input autocomplete="off" type="number" data-radio="${i}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${stations[i][key]}"></label>`,
+        ([key, label, min, max, step, title = ""]) =>
+          `<label title="${title}">${label}<input autocomplete="off" type="number" data-radio="${i}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${stations[i][key]}"></label>`,
       )
       .join("");
   const d = document.createElement("article");
@@ -211,7 +293,10 @@ function appendStation(i) {
   d.innerHTML =
     `<div class="location"><span class="point ${name}">${name}</span><label>Location <output id="reading${i}"></output><input autocomplete="off" readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
   <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button></div>
-  <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(mountFields)}</div>
+  <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(heightFields)}</div>
+  <fieldset><legend>Antenna</legend><div class="fieldrow">${inputs(gainFields)}</div><div class="fieldrow">${inputs(beamFields)}</div>
+  <div class="fieldrow follow"><label title="Keeps the antenna of the origin aimed at another station">Follow station<select autocomplete="off" data-radio="${i}" data-key="follow"></select></label><label>Follow with<select autocomplete="off" data-radio="${i}" data-key="followAxes"><option value="both">Both axes</option><option value="azimuth">Azimuth only</option></select></label></div>
+  <div class="fieldrow">${inputs(aimFields)}</div></fieldset>
   <fieldset><legend>TX <output id="eirp${i}" title="Peak EIRP: TX power plus antenna gain"></output></legend><div class="fieldrow">${inputs(txFields)}</div></fieldset>
   <fieldset><legend>RX <output id="receiveGain${i}" title="Antenna gain plus LNA gain"></output></legend><div class="fieldrow">${inputs(rxFields)}</div></fieldset>${i > 1 ? `<button class="remove" id="remove${i}">Remove station ${name}</button>` : ""}</div></details>`;
   $("stations").append(d);
@@ -220,6 +305,7 @@ function appendStation(i) {
   const field = (key) => d.querySelector(`[data-key="${key}"]`);
   field("reference").value = stations[i].reference;
   if (stations[i].reference === "AMSL") field("agl").min = -500;
+  updateFollowLists();
   updateMarker(i);
   updateBudget(i);
   if (map && !markers[i]) addMarker(i);
@@ -233,8 +319,10 @@ function removeStation(i) {
   arm(null);
   const lists = ["origin", "candidate", "from", "to"],
     chosen = lists.map((id) => stations[+$(id).value]),
-    open = [...$("stations").querySelectorAll("details")].map((d) => d.open);
+    open = [...$("stations").querySelectorAll("details")].map((d) => d.open),
+    affectsCoverage = inCoverage(i);
   const [removed] = stations.splice(i, 1);
+  for (const s of stations) if (s.follow === removed.name) s.follow = "";
   markers.splice(i, 1)[0]?.remove();
   open.splice(i, 1);
   for (const id of lists) $(id).replaceChildren();
@@ -249,10 +337,11 @@ function removeStation(i) {
     const fallback = chosen[k ^ 1] === stations[0] ? 1 : 0;
     $(id).value = String(kept >= 0 ? kept : fallback);
   });
+  updateFollowLists();
   updateDirections();
   updateReadings();
   if (chosen.slice(2).includes(removed)) resetResult("Updating link…");
-  schedule(chosen.slice(0, 2).includes(removed));
+  schedule(affectsCoverage);
 }
 function stationInputs() {
   stations.forEach((_, i) => appendStation(i));
@@ -263,6 +352,7 @@ function stationInputs() {
   }
   syncPair("origin", "candidate");
   syncPair("from", "to");
+  updateFollowLists();
   if ($("from").value !== "0" || $("to").value !== "1") updateDirections();
   $("addStation").onclick = () => {
     const pos = map?.getCenter() ?? { lat: 9.64, lng: 123.855 };
@@ -272,7 +362,9 @@ function stationInputs() {
       name: freeName(),
       reference: "AGL",
       agl: 10,
-      beam: 0,
+      beamH: 0,
+      beamV: 0,
+      follow: "",
       lat: pos.lat,
       lon: pos.lng,
     });
@@ -288,16 +380,16 @@ function stationInputs() {
       key = t.dataset.key;
     if (t.tagName === "SELECT") {
       station[key] = t.value;
-      const height = t.closest("article").querySelector('[data-key="agl"]');
-      height.min = t.value === "AMSL" ? -500 : 0;
-      height.value = station.agl = Math.max(+height.min, station.agl);
+      if (key === "reference") {
+        const height = t.closest("article").querySelector('[data-key="agl"]');
+        height.min = t.value === "AMSL" ? -500 : 0;
+        height.value = station.agl = Math.max(+height.min, station.agl);
+      } else updateFollowLists();
     } else if (Number.isFinite(t.valueAsNumber))
       station[key] = clamp(t.valueAsNumber, +t.min, +t.max);
     t.value = station[key];
     updateBudget(+t.dataset.radio);
-    schedule(
-      [+$("origin").value, +$("candidate").value].includes(+t.dataset.radio),
-    );
+    schedule(inCoverage(+t.dataset.radio));
   });
 }
 function cancelPin() {
@@ -327,10 +419,7 @@ function movePoint(i, p, dragging = false) {
   stations[i].lat = clamp(p.lat, -85, 85);
   stations[i].lon = clamp(p.lng, -180, 180);
   updateMarker(i);
-  schedule(
-    [+$("origin").value, +$("candidate").value].includes(i),
-    dragging,
-  );
+  schedule(inCoverage(i), dragging);
 }
 // Show the value that is really used: out-of-range input is clamped, blank input gets the default.
 function normalizeNumber(id) {
@@ -382,10 +471,14 @@ function stopJob() {
   $("progress").hidden = true;
 }
 function refreshCoverage(dragging = false) {
+  // Only moving the candidate keeps earlier results. Outdated ones also go when automatic
+  // updates are off, after Cancel.
+  if (coverageMap && coverageMap.key !== coverageKey()) {
+    removeRaster();
+    if (!auto) $("mapNote").textContent = HINT;
+  }
   if (!auto) return;
   stopJob();
-  // Results stay valid while only the candidate location, radius or levels change.
-  if (coverageMap && coverageMap.key !== coverageKey()) removeRaster();
   $("mapNote").textContent = "Coverage update pending…";
   $("cancel").hidden = false;
   if (!dragging) refresh = setTimeout(runCoverage, 250);
@@ -866,6 +959,8 @@ function initMap() {
       $("systemStatus").textContent = "Map ready · global DEM z12";
     });
     map.on("error", (event) => {
+      // A newer coverage image replaced one that was still loading.
+      if (event.sourceId === "coverage-raster") return;
       if (event.sourceId === "esri-world") {
         $("mapNote").textContent = ESRI_ERROR;
         return;
@@ -946,27 +1041,39 @@ function palette(value, min, max, invert = false) {
 const MAX_CELLS = 6e6; // per run, about 100 MB of results
 let coverageMap = null,
   canopyId = 0; // changes with the imported canopy
-// Everything cell values depend on, except the area. Sensitivity only affects margins.
+// Everything the drawn cells depend on, except the candidate location: cell values, and the
+// size and grids of the area. Sensitivity only affects margins.
 function coverageKey() {
-  const radio = (s) => [
-      s.agl,
-      s.reference,
-      eirp(s),
-      receiveGain(s),
-      s.beam,
-      s.azimuth,
-      s.tilt,
-    ],
-    origin = stations[+$("origin").value];
+  const values = (i, other) => {
+      const s = stations[i],
+        target = followed(i),
+        at = stations[target];
+      return [
+        s.agl,
+        s.reference,
+        eirp(s),
+        receiveGain(s),
+        s.beamH,
+        s.beamV,
+        s.azimuth,
+        s.tilt,
+        at ? s.followAxes : null,
+        at && target !== other ? [at.lat, at.lon, at.agl, at.reference] : null,
+      ];
+    },
+    [from, to] = [+$("origin").value, +$("candidate").value],
+    origin = stations[from];
   return JSON.stringify([
     origin.lat,
     origin.lon,
-    radio(origin),
-    radio(stations[+$("candidate").value]),
+    values(from, to),
+    values(to, from),
     frequency(),
     options(),
     step(),
     $("gridMin").value,
+    coverageScales(),
+    coverageRadius(),
     obstacles.use,
     canopyId,
   ]);
@@ -1115,18 +1222,20 @@ function coverageScales() {
     " m, from the link outward";
   return scales;
 }
+// Semi-minor axis of the inner ellipse in metres.
+function coverageRadius() {
+  return clamp(+$("radius").value || 3, 0.25, 12) * 1000;
+}
 async function runCoverage() {
   stopJob();
   auto = true;
   const id = job,
-    origin = stations[+$("origin").value],
-    candidate = stations[+$("candidate").value],
-    a = { ...origin, freq: frequency() },
-    b = { ...candidate, freq: frequency() },
+    [origin, candidate] = [+$("origin").value, +$("candidate").value],
+    radios = Promise.all([radio(origin, candidate), radio(candidate, origin)]),
     opts = options(),
-    key = coverageKey(),
-    scales = coverageScales();
-  const radius = clamp(+$("radius").value || 3, 0.25, 12) * 1000;
+    scales = coverageScales(),
+    radius = coverageRadius(),
+    key = coverageKey();
   $("run").disabled = true;
   $("cancel").hidden = false;
   $("progress").hidden = false;
@@ -1138,6 +1247,8 @@ async function runCoverage() {
     $("mapNote").textContent = message;
   }
   try {
+    const [a, b] = await radios;
+    if (id !== job) return;
     if (distance(a, b) > 120000)
       throw Error("Origin and candidate must be within 120 km.");
     const shape = coverageShape(a, b, radius, scales),
@@ -1199,7 +1310,7 @@ async function runCoverage() {
     };
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=budget-1", import.meta.url),
+      new URL("./coverage-worker.mjs?v=antenna-1", import.meta.url),
       {
         type: "module",
       },
@@ -1277,9 +1388,11 @@ for (const [a, b] of [
 ]) {
   $(a).onchange = () => {
     syncPair(a, b);
-    if (a === "origin") schedule();
-    else if (a === "candidate") refreshCoverage();
-    else {
+    if (a === "origin" || a === "candidate") {
+      // Choosing the origin as candidate changes the origin too.
+      updateFollowLists();
+      schedule();
+    } else {
       updateDirections();
       resetResult("Updating link…");
       schedule(false);

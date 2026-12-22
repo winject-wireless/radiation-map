@@ -70,30 +70,45 @@ export function altitude(s, h) {
 export function elevation(rise, d, k) {
   return deg(Math.atan2(rise, d) - d / (2 * k * R));
 }
-export function beamLoss(a, b, elevationAngle) {
-  if (!a.beam) return 0;
-  const az = rad(bearing(a, b) - a.azimuth),
-    tilt = rad(a.tilt),
-    el = rad(elevationAngle);
-  const angle = deg(
-    Math.acos(
-      clamp(
-        Math.sin(tilt) * Math.sin(el) +
-          Math.cos(tilt) * Math.cos(el) * Math.cos(az),
-        -1,
-        1,
-      ),
-    ),
-  );
-  return Math.min(30, 12 * (angle / a.beam) ** 2);
+// Direction of the antenna peak of station s, antenna altitude z in metres, as { azimuth, tilt }
+// in degrees. s.track turns the antenna towards a followed station: `at` is its antenna
+// { lat, lon, z }, null for the other end of the link. `both` includes elevation, otherwise
+// the tilt of the station is kept. Two stations at one place have no direction.
+export function aim(s, z, peer, k) {
+  const { azimuth, tilt, track } = s;
+  if (!track) return { azimuth, tilt };
+  const at = track.at ?? peer,
+    d = distance(s, at);
+  if (d < 1) return { azimuth, tilt };
+  return {
+    azimuth: bearing(s, at),
+    tilt: track.both ? elevation(at.z - z, d, k) : tilt,
+  };
 }
-// Radiated power towards the antenna peak, in dBm.
+// Pattern loss in dB of antenna a, with its peak at `peak`, towards b. beamH and beamV are
+// full half-power widths in degrees in the horizontal and vertical plane of the antenna, 0
+// for no roll-off in that plane. The whole pattern tilts with the antenna.
+export function beamLoss(a, b, elevationAngle, peak = a) {
+  if (!a.beamH && !a.beamV) return 0;
+  const az = rad(bearing(a, b) - peak.azimuth),
+    tilt = rad(peak.tilt),
+    el = rad(elevationAngle),
+    ahead = Math.cos(el) * Math.cos(az),
+    up = Math.sin(el),
+    side = Math.cos(el) * Math.sin(az);
+  const h = deg(Math.atan2(side, ahead * Math.cos(tilt) + up * Math.sin(tilt))),
+    v = deg(Math.asin(clamp(up * Math.cos(tilt) - ahead * Math.sin(tilt), -1, 1)));
+  const part = (angle, width) => (width ? 12 * (angle / width) ** 2 : 0);
+  return Math.min(30, part(h, a.beamH) + part(v, a.beamV));
+}
+// Radiated power towards the antenna peak, in dBm. gain is the peak gain of the one
+// antenna a station has, in dBi, the same for TX and RX.
 export function eirp(s) {
-  return s.txPower + s.txGain;
+  return s.txPower + s.gain;
 }
 // Gain in dB from the air to the receiver input: antenna, then LNA.
 export function receiveGain(s) {
-  return s.rxGain + s.lnaGain;
+  return s.gain + s.lnaGain;
 }
 function geometry(profile, a, b, k) {
   const d = profile.at(-1).d;
@@ -138,7 +153,13 @@ function oneWay(g, a, b, model, k, reverse) {
     loss = free + diff;
   const el = elevation(end - start, g.d, k);
   const pattern =
-    beamLoss(a, b, el) + beamLoss(b, a, elevation(start - end, g.d, k));
+    beamLoss(a, b, el, aim(a, start, { lat: b.lat, lon: b.lon, z: end }, k)) +
+    beamLoss(
+      b,
+      a,
+      elevation(start - end, g.d, k),
+      aim(b, end, { lat: a.lat, lon: a.lon, z: start }, k),
+    );
   const rx = eirp(a) - loss - pattern + receiveGain(b);
   return {
     rx,
