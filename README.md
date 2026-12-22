@@ -18,7 +18,7 @@ Radiation Map is a browser-based companion to [Radiators](https://github.com/win
 
 **[Open Radiation Map](https://winject-wireless.github.io/radiation-map/)** · preview release.
 
-The initial static application includes a MapLibre map with OpenFreeMap basemaps, Mapterhorn relief, optional 3D terrain and elevation contours from global z12 DEM tiles. Draggable stations, AGL heights, ideal antenna gain/beam orientation, bidirectional free-space or single-knife-edge estimates, Fresnel profiles and CPU coverage grids are available. The maximum display zoom is 19; the global DEM used by the preview is capped at zoom 12, and its contours are derived from the existing elevation samples (not higher-resolution measurements). Contours appear at map zoom 11 and higher. Click a calculated coverage cell to move the opposite station.
+The initial static application includes a MapLibre map with OpenFreeMap basemaps, Mapterhorn relief, optional 3D terrain and elevation contours from global z12 DEM tiles. Draggable stations, AGL heights, ideal antenna gain/beam orientation, bidirectional free-space or single-knife-edge estimates, Fresnel profiles and CPU coverage grids are available. The maximum display zoom is 19; the global DEM used by the preview is capped at zoom 12, and its contours are derived from the existing elevation samples (not higher-resolution measurements). Contours appear at map zoom 11 and higher. Select **Satellite** in the map menu for Mapterhorn's global Sentinel-2 true-color imagery (10 m nominal source resolution, 512 px tiles, capped at z13 globally). The map can overzoom to z19 without adding image detail. Hillshade, contours, 3D terrain, radio links and coverage remain independent overlays; satellite imagery is never used as elevation input. The public tile endpoint does not require an API key; imagery usage remains subject to [source licenses and attribution](https://mapterhorn.com/attribution/). Click a calculated coverage cell to move the opposite station.
 
 For local development, run `python -m http.server 8000` in the repository root and open http://localhost:8000/. Run `node --test tests/*.test.mjs` with Node.js 20 or newer. GitHub Pages publishes from main / root; the app has no build step.
 
@@ -30,7 +30,7 @@ TypeScript, MapLibre GL JS, Mapterhorn terrain tiles (Terrarium WebP), PMTiles, 
 
 ## References
 
-- [Mapterhorn terrain data](https://mapterhorn.com/data-access/)
+- [Mapterhorn terrain and imagery data](https://mapterhorn.com/data-access/)
 - [MapLibre GL JS](https://maplibre.org/maplibre-gl-js/docs/)
 - [PMTiles](https://docs.protomaps.com/pmtiles/)
 - [NTIA ITM](https://github.com/NTIA/itm)
