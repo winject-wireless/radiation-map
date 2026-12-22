@@ -21,7 +21,7 @@
 <div class="workspace">
   <div class="map-panel">
     <div id="map" aria-label="Interactive radio stations map"><div id="mapFallback">Loading map…</div></div>
-    <div class="map-tools"><label>Map<select id="basemap"><option value="liberty">Street</option><option value="positron">Light</option><option value="dark">Dark</option></select></label><label class="check"><input id="shade" type="checkbox" checked> Terrain shade</label><label class="check"><input id="contours" type="checkbox" checked> Contours</label><label class="check"><input id="terrain3d" type="checkbox"> 3D</label><label class="check"><input id="coverageVisible" type="checkbox" checked> Coverage</label></div>
+    <div class="map-tools"><label>Map<select id="basemap"><option value="liberty">Street</option><option value="positron">Light</option><option value="dark">Dark</option><option value="satellite">Satellite</option></select></label><label class="check"><input id="shade" type="checkbox" checked> Terrain shade</label><label class="check"><input id="contours" type="checkbox" checked> Contours</label><label class="check"><input id="terrain3d" type="checkbox"> 3D</label><label class="check"><input id="coverageVisible" type="checkbox" checked> Coverage</label></div>
     <div class="map-note" id="mapNote">Drag either radio on the map.</div>
     <div id="legend" class="legend" hidden><span id="legendTitle">Minimum margin</span><div class="gradient"></div><div class="legend-scale"><span id="legendMin">−20 dB</span><span id="legendMax">30 dB</span></div></div>
   </div>
@@ -38,5 +38,5 @@
   </div>
 </div>
 </main>
-<footer><span id="systemStatus" role="status">Initializing</span><span id="zoomStatus">Zoom —</span><span>Map: OpenFreeMap / OpenStreetMap · Elevation: <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn sources</a></span></footer>
+<footer><span id="systemStatus" role="status">Initializing</span><span id="zoomStatus">Zoom —</span><span>Map: OpenFreeMap / OpenStreetMap · Elevation / imagery: <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn sources</a></span></footer>
 </body></html>
