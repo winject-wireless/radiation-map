@@ -1288,6 +1288,12 @@ for (const [a, b] of [
 }
 // Everything the user entered, without results and imported files.
 function saveWorkspace(to = stores()) {
+  // Take over a number still being typed. Leaving the field triggers its change event.
+  const typing = document.activeElement;
+  if (typing?.type === "number") {
+    typing.blur();
+    typing.focus({ preventScroll: true });
+  }
   const fields = { ...saved.fields };
   for (const id of FIELDS) {
     const el = $(id);
@@ -1317,7 +1323,6 @@ function saveWorkspace(to = stores()) {
 let keepInputs = true;
 window.addEventListener("pagehide", (e) => {
   if (keepInputs) {
-    document.activeElement?.blur(); // takes over a number still being typed
     // A tab closed in the background must not replace the inputs used last in another tab.
     // It has saved its own already, when it was hidden.
     saveWorkspace(
