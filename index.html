@@ -9,7 +9,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=eirp-1" />
+    <link rel="stylesheet" href="./style.css?v=scale-1" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -18,7 +18,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=eirp-1"></script>
+    <script type="module" src="./src/app.mjs?v=scale-1"></script>
   </head>
   <body>
     <header>
@@ -97,9 +97,7 @@
             >
           </div>
 
-          <p class="hint" id="coverageHint">
-            Moving the origin refreshes coverage automatically. Receive gain is 0 dBi.
-          </p>
+          <div id="rssiScale" hidden><div class="fieldrow"><label>Min RSSI (dBm)<input id="rssiMin" type="number" value="-100"></label><label>Max RSSI (dBm)<input id="rssiMax" type="number" value="-40"></label></div><label>Hide below (dBm)<input id="rssiThreshold" type="number" placeholder="No threshold"></label><span id="scaleError" hidden>Minimum must be below maximum.</span></div>
           <div class="buttons">
             <button class="primary" id="run">Calculate coverage</button
             ><button id="clear">Clear</button>
@@ -108,7 +106,8 @@
           ><progress id="progress" max="1" value="0" hidden></progress>
         </section>
         <section>
-          <h2>Propagation</h2>
+          <h2>Propagation <button type="button" id="help" title="Model notes" aria-label="Model notes">ⓘ</button></h2>
+<label>Frequency (MHz)<input id="frequency" type="number" min="20" max="20000" value="915" step="1"></label>
           <label
             >Model<select id="model">
               <option value="terrain">Terrain · single knife-edge</option>
@@ -134,10 +133,7 @@
                 value="1.333333"
             /></label>
           </div>
-          <p class="hint">
-            Preview model, no clutter or multipath. Not a control-link safety
-            assurance.
-          </p>
+          
         </section>
       </aside>
       <div class="workspace">
@@ -227,14 +223,11 @@
             aria-label="Terrain and radio line of sight profile"
             height="190"
           ></canvas>
-          <div id="profileNote" class="hint">
-            Elevation data: Mapterhorn. Surface features and precision vary by
-            source.
-          </div>
+          
         </div>
       </div>
     </main>
-    <dialog id="esriDialog" class="credential-dialog">
+    <dialog id="modelHelp" class="credential-dialog"><h2>Model notes</h2><p>Preview model, no clutter or multipath. Not a control-link safety assurance.</p><p>Receive gain is 0 dBi. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</p><form method="dialog"><button>Close</button></form></dialog><dialog id="esriDialog" class="credential-dialog">
       <form id="esriForm">
         <h2>Esri Satellite HD</h2>
         <p>

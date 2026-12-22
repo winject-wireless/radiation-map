@@ -10,7 +10,6 @@ const stations = [
     lon: 123.873,
     agl: 20,
     eirp: 31,
-    freq: 915,
     sensitivity: -120,
   },
   {
@@ -18,13 +17,11 @@ const stations = [
     lon: 123.837,
     agl: 40,
     eirp: 21,
-    freq: 915,
     sensitivity: -120,
   },
 ];
 const fields = [
   ["agl", "Height AGL (m)", 0, 10000, 1],
-  ["freq", "Frequency (MHz)", 20, 20000, 1],
   ["eirp", "EIRP (dBm)", -50, 70, 1],
   ["sensitivity", "RX threshold (dBm)", -160, 0, 1],
 ];
@@ -96,6 +93,7 @@ function movePoint(i, p, dragging = false) {
   updateMarker(i);
   schedule(i === +$("origin").value, dragging);
 }
+function frequency() { return clamp(Number($("frequency").value) || 915, 20, 20000); }
 function options() {
   return {
     model: $("model").value,
@@ -152,8 +150,8 @@ function schedule(affectsCoverage = true, dragging = false) {
 }
 async function recompute() {
   const id = ++revision,
-    a = { ...stations[0] },
-    b = { ...stations[1] },
+    a = { ...stations[0], freq: frequency() },
+    b = { ...stations[1], freq: frequency() },
     opts = options();
   const d = distance(a, b);
   $("distance").textContent = f(d / 1000, 2) + " km";
@@ -600,7 +598,9 @@ function palette(value, min, max, invert = false) {
     u = p - i;
   return colors[i].map((v, j) => Math.round(v + (colors[i + 1][j] - v) * u));
 }
+let rawCoverage = null;
 function removeRaster() {
+  rawCoverage = null;
   coverage = null;
   $("legend").hidden = true;
   if (map?.getLayer("coverage-raster")) map.removeLayer("coverage-raster");
@@ -612,14 +612,49 @@ function clearCoverage() {
   removeRaster();
   $("mapNote").textContent = "Drag a point or select its pin to place it.";
 }
+function renderCoverage() {
+  if (!rawCoverage) return;
+  const {values,num,bounds,origin,metric,limits} = rawCoverage;
+  const rssi = metric === "in" || metric === "out";
+  const min = rssi ? $("rssiMin").valueAsNumber : limits[0];
+  const max = rssi ? $("rssiMax").valueAsNumber : limits[1];
+  const threshold = $("rssiThreshold").valueAsNumber;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
+    $("scaleError").hidden = false; return;
+  }
+  $("scaleError").hidden = true;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = num;
+  const c = canvas.getContext("2d"), img = c.createImageData(num,num);
+  for(let i=0;i<values.length;i++){
+    const v=values[i];
+    if(!Number.isFinite(v) || (rssi && Number.isFinite(threshold) && v<threshold)) continue;
+    img.data.set(palette(v,min,max,metric==="loss"),4*i);
+    img.data[4*i+3]=255;
+  }
+  c.putImageData(img,0,0);
+  coverage={url:canvas.toDataURL(),bounds,origin};
+  addCoverage(coverage);
+  $("legend").hidden=false;
+  $("legendTitle").textContent=limits[2];
+  $("legendMin").textContent=min+" "+limits[3];
+  $("legendMax").textContent=max+" "+limits[3];
+  $("legend").querySelector(".gradient").style.transform=metric==="loss"?"scaleX(-1)":"";
+}
+function updateScaleControls(){
+  $("rssiScale").hidden = !["in","out"].includes($("metric").value);
+}
+for(const id of ["rssiMin","rssiMax","rssiThreshold"]) $(id).onchange=renderCoverage;
+$("metric").addEventListener("change",updateScaleControls);
+updateScaleControls();
 async function runCoverage() {
   stopJob();
   removeRaster();
   auto = true;
   const id = job,
     origin = +$("origin").value,
-    a = { ...stations[origin] },
-    b = { ...stations[1 - origin] };
+    a = { ...stations[origin], freq: frequency() },
+    b = { ...stations[1 - origin], freq: frequency() };
   const radius = clamp(+$("radius").value || 3, 0.25, 12) * 1000,
     num = Math.ceil((2 * radius) / +$("grid").value);
   $("radius").value = radius / 1000;
@@ -678,27 +713,8 @@ async function runCoverage() {
       try {
         const { valid, invalid, engine, values } = data;
         if (!valid) return fail("No valid terrain samples. Check connection.");
-        const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = num;
-        const c = canvas.getContext("2d"),
-          img = c.createImageData(num, num);
-        for (let i = 0; i < values.length; i++) {
-          if (!Number.isFinite(values[i])) continue;
-          img.data.set(
-            palette(values[i], limits[0], limits[1], metric === "loss"),
-            4 * i,
-          );
-          img.data[4 * i + 3] = 255;
-        }
-        c.putImageData(img, 0, 0);
-        coverage = { url: canvas.toDataURL(), bounds, origin };
-        addCoverage(coverage);
-        $("legend").hidden = false;
-        $("legendTitle").textContent = limits[2];
-        $("legendMin").textContent = limits[0] + " " + limits[3];
-        $("legendMax").textContent = limits[1] + " " + limits[3];
-        $("legend").querySelector(".gradient").style.transform =
-          metric === "loss" ? "scaleX(-1)" : "";
+        rawCoverage = {values,num,bounds,origin,metric,limits};
+        renderCoverage();
         $("mapNote").textContent =
           engine +
           " · " +
@@ -734,7 +750,7 @@ document.addEventListener("keydown", (e) => {
 });
 $("profileToggle").onclick = () => {
   const hide = !$("profile").hidden;
-  $("profile").hidden = $("profileNote").hidden = hide;
+  $("profile").hidden = hide;
   $("profileToggle").setAttribute("aria-expanded", String(!hide));
   $("profileToggle").textContent = "Terrain profile " + (hide ? "＋" : "−");
   if (!hide) drawProfile();
@@ -744,11 +760,14 @@ new ResizeObserver(() => {
   drawProfile();
 }).observe($("map"));
 stationInputs();
-$("fit").onclick = () =>
-  map?.fitBounds(
-    stations.map((s) => [s.lon, s.lat]),
-    { padding: 100, maxZoom: 14 },
-  );
+$("fit").onclick = () => {
+  if (!map) return;
+  map.resize();
+  const bounds = new maplibregl.LngLatBounds();
+  stations.forEach(s => bounds.extend([s.lon,s.lat]));
+  const el = map.getContainer();
+  map.fitBounds(bounds,{padding:Math.max(12,Math.min(70,Math.floor(Math.min(el.clientWidth,el.clientHeight)/5))),maxZoom:16});
+};
 $("basemap").onchange = chooseBasemap;
 $("esriForm")?.addEventListener("submit", submitEsri);
 $("esriCancel")?.addEventListener("click", () => {
@@ -763,7 +782,7 @@ for (const id of ["shade", "contours", "terrain3d", "coverageVisible"])
     applyToggles();
     zoomStatus();
   };
-for (const id of ["model", "step", "kfactor"])
+for (const id of ["model", "step", "kfactor", "frequency"])
   $(id).onchange = () => schedule();
 for (const id of ["origin", "metric", "radius", "grid"])
   $(id).onchange = () => refreshCoverage();
@@ -777,3 +796,5 @@ window.addEventListener("resize", drawProfile);
 window.addEventListener("load", initMap, { once: true });
 if (document.readyState === "complete") initMap();
 recompute();
+
+$("help").onclick=()=> $("modelHelp").showModal();
