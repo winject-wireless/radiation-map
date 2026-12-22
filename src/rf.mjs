@@ -65,11 +65,16 @@ export function profilePoints(a, b, step) {
 export function altitude(s, h) {
   return s.reference === "AMSL" ? s.agl : h + s.agl;
 }
-export function beamLoss(a, b, elevation) {
+// Elevation angle towards an antenna `rise` metres higher at ground distance d. The Earth
+// curves away below the horizon, less so with refraction (k), which lowers both ends.
+export function elevation(rise, d, k) {
+  return deg(Math.atan2(rise, d) - d / (2 * k * R));
+}
+export function beamLoss(a, b, elevationAngle) {
   if (!a.beam) return 0;
   const az = rad(bearing(a, b) - a.azimuth),
     tilt = rad(a.tilt),
-    el = rad(elevation);
+    el = rad(elevationAngle);
   const angle = deg(
     Math.acos(
       clamp(
@@ -104,7 +109,7 @@ function geometry(profile, a, b, k) {
     }),
   };
 }
-function oneWay(g, a, b, model, reverse) {
+function oneWay(g, a, b, model, k, reverse) {
   const hz = a.freq * 1e6,
     w = C / hz;
   const start = reverse ? g.zB : g.zA,
@@ -123,8 +128,9 @@ function oneWay(g, a, b, model, reverse) {
   const free = fspl(g.slant, hz),
     diff = model === "terrain" ? knifeLoss(v) : 0,
     loss = free + diff;
-  const el = deg(Math.atan2(end - start, g.d));
-  const pattern = beamLoss(a, b, el) + beamLoss(b, a, -el);
+  const el = elevation(end - start, g.d, k);
+  const pattern =
+    beamLoss(a, b, el) + beamLoss(b, a, elevation(start - end, g.d, k));
   const rx = a.eirp - loss - pattern;
   return {
     rx,
@@ -136,6 +142,7 @@ function oneWay(g, a, b, model, reverse) {
     clear60,
     blocked,
     frequency: hz,
+    elevation: el,
   };
 }
 export function link(profile, a, b, { model = "terrain", k = 4 / 3 } = {}) {
@@ -150,7 +157,7 @@ export function link(profile, a, b, { model = "terrain", k = 4 / 3 } = {}) {
   if (g.zA < profile[0].h || g.zB < profile.at(-1).h) return null;
   return {
     g,
-    ab: oneWay(g, a, b, model, false),
-    ba: oneWay(g, b, a, model, true),
+    ab: oneWay(g, a, b, model, k, false),
+    ba: oneWay(g, b, a, model, k, true),
   };
 }

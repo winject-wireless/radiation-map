@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calculate } from "../src/coverage.mjs";
+import {
+  BLOCKED,
+  INCOMPLETE,
+  MISSING,
+  VALID,
+} from "../src/coverage-map.mjs";
 import { link, profilePoints } from "../src/rf.mjs";
 const a = {
   lat: 0,
@@ -18,49 +24,69 @@ const at = (fn) => (u, v) =>
     lon: u * 360 - 180,
     lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * v))) * 180) / Math.PI,
   });
+const place = (p) => {
+  const { u, v } = mercator(p);
+  return [u, v];
+};
 const config = {
   a,
   b,
-  bounds: { w: -0.01, east: 0.01, s: -0.01, n: 0.01 },
-  radius: 1100,
-  num: 10,
+  positions: Float64Array.from([
+    ...place({ lat: -0.003, lon: 0.004 }),
+    ...place({ lat: 0.001, lon: 0.007 }),
+  ]),
   opts: { model: "terrain", k: 4 / 3 },
   step: 20,
 };
-for (const metric of ["in", "out", "min", "loss"])
-  test(
-    "Coverage matches point model including diffraction and EIRP · " + metric,
-    async () => {
-      const p = { ...b, lat: 0.001, lon: 0.007 };
-      const path = profilePoints(a, p, 20).map((q) => ({ ...q, h: sample(q) }));
-      const { ab, ba } = link(path, a, p, config.opts);
-      const expected = {
-        in: ba.rx,
-        out: ab.rx,
-        min: Math.min(ab.margin, ba.margin),
-        loss: ab.loss,
-      };
-      assert.ok(ab.diff > 0);
-      const result = await calculate(
-        { ...config, metric },
-        at(sample),
-        async () => {
-          throw Error("device lost");
-        },
-        () => {},
-      );
-      assert.equal(result.engine, "CPU");
-      assert.ok(Math.abs(result.values[48] - expected[metric]) < 0.0001);
-    },
+// Runs the engine and returns its single batch.
+async function run(changes, ground, gpu = null) {
+  const batches = [];
+  await calculate({ ...config, ...changes }, ground, gpu, (start, r, engine) =>
+    batches.push({ start, engine, ...r }),
   );
-test("Missing terrain remains transparent", async () => {
-  const r = await calculate(
-    config,
-    at((p) => (p.lon > 0.001 ? NaN : 10)),
-    null,
-    () => {},
-  );
-  assert.ok(r.invalid > 0 && Number.isNaN(r.values[48]));
+  assert.equal(batches.length, 1);
+  return batches[0];
+}
+test("Coverage matches point model including diffraction and EIRP", async () => {
+  const p = { ...b, lat: 0.001, lon: 0.007 };
+  const path = profilePoints(a, p, 20).map((q) => ({ ...q, h: sample(q) }));
+  const { ab, ba } = link(path, a, p, config.opts);
+  assert.ok(ab.diff > 0);
+  const result = await run({}, at(sample), async () => {
+    throw Error("device lost");
+  });
+  assert.equal(result.engine, "CPU");
+  assert.deepEqual([...result.state], [VALID, VALID]);
+  for (const [name, expected] of [
+    ["outgoing", ab.rx],
+    ["incoming", ba.rx],
+    ["loss", ab.loss],
+  ])
+    assert.ok(Math.abs(result[name][1] - expected) < 0.0001, name);
+});
+test("Missing terrain, blocked antennas and missing obstacles are told apart", async () => {
+  const missing = await run({}, at((p) => (p.lon > 0.005 ? NaN : 10)));
+  assert.deepEqual([...missing.state], [VALID, MISSING]);
+  assert.ok(Number.isNaN(missing.outgoing[1]));
+  const low = { ...b, reference: "AMSL", agl: 20 };
+  const blocked = await run({ b: low }, at((p) => (p.lon > 0.005 ? 50 : 10)));
+  assert.deepEqual([...blocked.state], [VALID, BLOCKED]);
+  // The path to the first cell stays south of the equator, the other one north of it.
+  const buildings = new Map(),
+    absent = { buildings: new Set(["8192/8191"]) };
+  const partial = await run({ layers: { buildings, absent } }, () => 10);
+  assert.deepEqual([...partial.state], [VALID, INCOMPLETE]);
+});
+test("Long runs arrive in consecutive batches", async () => {
+  const positions = new Float64Array(2 * 5000);
+  for (let i = 0; i < 5000; i++)
+    positions.set(place({ lat: 0.001, lon: 0.001 + i * 1e-6 }), 2 * i);
+  let next = 0;
+  await calculate({ ...config, positions }, () => 10, null, (start, r) => {
+    assert.equal(start, next);
+    next += r.state.length;
+  });
+  assert.equal(next, 5000);
 });
 
 import { buildingTile, obstructionSampler } from "../src/obstacles.mjs";
@@ -122,14 +148,9 @@ test("AMSL, beam and surface heights agree between coverage and selected link", 
   assert.equal(result.g.zA, 25);
   assert.equal(result.g.zB, 35);
   assert.ok(result.ab.blocked && result.ab.diff > 0 && result.ab.pattern > 0);
-  const grid = await calculate(
-    { ...config, a: origin, b: target, layers, metric: "min" },
-    () => 10,
-    null,
-    () => {},
-  );
-  assert.ok(Math.abs(grid.outgoing[48] - result.ab.rx) < 0.0001);
-  assert.ok(Math.abs(grid.incoming[48] - result.ba.rx) < 0.0001);
+  const grid = await run({ a: origin, b: target, layers }, () => 10);
+  assert.ok(Math.abs(grid.outgoing[1] - result.ab.rx) < 0.0001);
+  assert.ok(Math.abs(grid.incoming[1] - result.ba.rx) < 0.0001);
   assert.equal(link(path, origin, { ...target, agl: 5 }), null);
 });
 test("Half-power beam angle and omnidirectional default", () => {

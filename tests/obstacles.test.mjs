@@ -111,7 +111,10 @@ test("Tile store shares requests, limits concurrency and remembers failures", as
   store.retryMs = 0;
   assert.deepEqual(store.select(1, list).wanted.map((w) => w.x), [3, 5]);
   const tooMany = Array.from({ length: 7 }, (_, x) => [x, 0]);
-  assert.equal(store.select(1, tooMany).failed, 7);
+  const limited = store.select(1, tooMany); // the first six are still used
+  assert.equal(limited.failed, 1);
+  assert.deepEqual([...limited.ready], ["0/0", "1/0", "2/0", "4/0"]);
+  assert.deepEqual([...limited.absent], ["3/0", "5/0", "6/0"]);
 });
 test("Obstacles load once around a path, honour switches and prefer an import", async () => {
   const requests = [];
@@ -147,7 +150,7 @@ test("Obstacles load once around a path, honour switches and prefer an import", 
   const beyond = mercator({ lat: 0.001, lon: 0.02 });
   assert.equal(obstructionSampler(longer.layers)(beyond.u, beyond.v), -9);
   obstacles.use.trees = obstacles.use.buildings = false;
-  assert.deepEqual(obstacles.path(path).layers, {});
+  assert.deepEqual(obstacles.path(path).layers, { absent: {} });
   assert.equal(obstacles.active, false);
 });
 test("Canopy requests use the zoom 7 file and deep map tiles crop their ancestor", () => {

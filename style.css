@@ -904,3 +904,11 @@ button:hover {
 #treeProgress:empty {display:none}
 #treeProgress {color:#ffcf83}
 .station .remove {margin-top:8px;padding:5px 10px;font-size:12px}
+.fieldrow:has(#gridMin) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.angles {display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:7px;font-size:10px;color:var(--muted)}
+.angles > span {display:flex;align-items:center;gap:4px}
+.angles b {color:var(--text);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.angles svg {width:20px;height:20px;flex:none;fill:none;stroke:var(--edge)}
+.angles .tick {stroke:var(--muted)}
+.angles .needle {stroke:#5ab3ff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.linkcard:nth-child(2) .needle {stroke:#ffbe67}
