@@ -1,6 +1,6 @@
-import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=antenna-2";
-import { decodeBuildings } from "./mvt.mjs?v=antenna-2";
-import { TileStore } from "./tiles.mjs?v=antenna-2";
+import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=antenna-3";
+import { decodeBuildings } from "./mvt.mjs?v=antenna-3";
+import { TileStore } from "./tiles.mjs?v=antenna-3";
 
 export const BUILDING_Z = 14,
   CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile

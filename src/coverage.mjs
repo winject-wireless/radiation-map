@@ -6,10 +6,10 @@ import {
   R,
   C,
   knifeLoss,
-} from "./rf.mjs?v=antenna-2";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=antenna-2";
-import { mercator, unproject } from "./terrain.mjs?v=antenna-2";
-import { obstructionSampler } from "./obstacles.mjs?v=antenna-2";
+} from "./rf.mjs?v=antenna-3";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=antenna-3";
+import { mercator, unproject } from "./terrain.mjs?v=antenna-3";
+import { obstructionSampler } from "./obstacles.mjs?v=antenna-3";
 
 // Each invocation reduces a terrain profile to its worst normalized obstruction.
 // Frequencies and EIRP budgets stay in the shared CPU model.

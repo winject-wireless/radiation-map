@@ -85,10 +85,10 @@ export function aim(s, z, k) {
     tilt: track.both ? elevation(at.z - z, d, k) : tilt,
   };
 }
-// False for an idealized antenna, which has its full gain in every direction, and for a
+// False for an isotropic antenna, which has its full gain in every direction, and for a
 // directional one without roll-off in both planes.
 export function hasBeam(s) {
-  return s.antenna !== "ideal" && (s.beamH > 0 || s.beamV > 0);
+  return s.antenna !== "isotropic" && (s.beamH > 0 || s.beamV > 0);
 }
 // Pattern loss in dB of antenna a, with its peak at `peak`, towards b. beamH and beamV are
 // full half-power widths in degrees in the horizontal and vertical plane of the antenna, 0

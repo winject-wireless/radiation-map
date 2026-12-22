@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=antenna-2";
+} from "./coverage-map.mjs?v=antenna-3";
 import {
   metaTile,
   registerOverlays,
@@ -12,14 +12,14 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=antenna-2";
+} from "./overlays.mjs?v=antenna-3";
 import {
   Obstacles,
   loadCanopy,
   obstructionSampler,
-} from "./obstacles.mjs?v=antenna-2";
+} from "./obstacles.mjs?v=antenna-3";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=antenna-2";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=antenna-3";
 import {
   R,
   C,
@@ -33,8 +33,8 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=antenna-2";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=antenna-2";
+} from "./rf.mjs?v=antenna-3";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=antenna-3";
 import {
   cleanStations,
   cleanView,
@@ -42,7 +42,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=antenna-2";
+} from "./workspace.mjs?v=antenna-3";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -64,7 +64,7 @@ stations.forEach((station, i) =>
   Object.assign(station, {
     name: "AB"[i],
     reference: "AGL",
-    antenna: "ideal", // omnidirectional, or "directional" with the settings below
+    antenna: "isotropic", // or "directional" with the settings below
     beamH: 30,
     beamV: 30,
     azimuth: 0,
@@ -298,7 +298,7 @@ function appendStation(i) {
     `<div class="location"><span class="point ${name}">${name}</span><label>Location <output id="reading${i}"></output><input autocomplete="off" readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
   <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button></div>
   <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(heightFields)}</div>
-  <fieldset><legend>Antenna</legend><div class="fieldrow"><label title="Idealized: the full gain in every direction. Directional: a beam with a width and a direction.">Type<select autocomplete="off" data-radio="${i}" data-key="antenna"><option value="ideal">Idealized</option><option value="directional">Directional</option></select></label>${inputs(gainFields)}</div>
+  <fieldset><legend>Antenna</legend><div class="fieldrow"><label title="Isotropic: the full gain in every direction. Directional: a beam with a width and a direction.">Type<select autocomplete="off" data-radio="${i}" data-key="antenna"><option value="isotropic">Isotropic</option><option value="directional">Directional</option></select></label>${inputs(gainFields)}</div>
   <div class="directional"><div class="fieldrow">${inputs(beamFields)}</div>
   <div class="fieldrow follow"><label title="Keeps the antenna of the origin aimed at another station">Follow station<select autocomplete="off" data-radio="${i}" data-key="follow"></select></label><label>Follow with<select autocomplete="off" data-radio="${i}" data-key="followAxes"><option value="both">Both axes</option><option value="azimuth">Azimuth only</option></select></label></div>
   <div class="fieldrow">${inputs(aimFields)}</div></div></fieldset>
@@ -376,7 +376,7 @@ function stationInputs() {
       ...stations[1],
       reference: "AGL",
       agl: 10,
-      antenna: "ideal",
+      antenna: "isotropic",
       follow: "",
     });
   $("stations").addEventListener("change", (e) => {
@@ -609,7 +609,42 @@ function renderResult(res) {
   $("linkStatus").textContent = "Model estimate · not measured";
   drawProfile();
 }
+// Left and right margin of the profile plot in CSS pixels.
+const PROFILE_LEFT = 48,
+  PROFILE_RIGHT = 14;
+let probe = null, // place under the cursor on the profile, 0 to 1 along the link, or null
+  probeMarker;
+// Sample of the profile under the cursor, also shown on the map.
+function probePoint() {
+  const p = lastResult?.g.points,
+    point = p && probe !== null ? p[Math.round(probe * (p.length - 1))] : null;
+  if (!point) probeMarker?.remove();
+  else if (map) {
+    if (!probeMarker) {
+      const el = document.createElement("div");
+      el.className = "probe";
+      el.append(document.createElement("small"));
+      probeMarker = new maplibregl.Marker({ element: el });
+    }
+    probeMarker.getElement().firstChild.textContent = f(point.d / 1000, 2) + " km";
+    probeMarker.setLngLat([point.lon, point.lat]).addTo(map);
+  }
+  return point;
+}
+function moveProbe(e) {
+  const { left, width } = $("profile").getBoundingClientRect(),
+    x = e.clientX - left - PROFILE_LEFT;
+  probe = clamp(x / Math.max(1, width - PROFILE_LEFT - PROFILE_RIGHT), 0, 1);
+  drawProfile();
+}
+$("profile").addEventListener("pointerdown", moveProbe);
+$("profile").addEventListener("pointermove", moveProbe);
+$("profile").addEventListener("pointerleave", () => {
+  probe = null;
+  drawProfile();
+});
 function drawProfile() {
+  const point = probePoint();
   const canvas = $("profile"),
     w = canvas.clientWidth,
     h = canvas.clientHeight,
@@ -638,8 +673,8 @@ function drawProfile() {
     max =
       Math.max(...ys.map((y, i) => y + Math.abs(p[i].obstacle)), g.zA, g.zB) +
       5,
-    left = 48,
-    right = w - 14,
+    left = PROFILE_LEFT,
+    right = w - PROFILE_RIGHT,
     top = 10,
     bottom = h - 23,
     xx = (d) => left + ((right - left) * d) / g.d,
@@ -695,6 +730,33 @@ function drawProfile() {
   c.textAlign = "right";
   c.fillText(names()[1] + " · " + f(g.d / 1000, 2) + " km", right, bottom + 15);
   c.textAlign = "left";
+  if (!point) return;
+  const x = xx(point.d);
+  c.beginPath();
+  c.moveTo(x, top);
+  c.lineTo(x, bottom);
+  c.strokeStyle = "#ffffffb0";
+  c.lineWidth = 1;
+  c.stroke();
+  c.beginPath();
+  c.arc(x, yy(point.h + point.bulge), 4, 0, 2 * Math.PI);
+  c.fillStyle = "#ff5fa2";
+  c.fill();
+  const whole = (n) => Math.round(n) || 0; // no negative zero
+  // Clearance is from the line of sight down to the ground, roof or canopy.
+  const text =
+      f(point.d / 1000, 2) +
+      " km · ground " +
+      whole(point.h) +
+      " m · clearance " +
+      whole(point.clear) +
+      " m",
+    width = c.measureText(text).width + 12,
+    at = clamp(x + 8 + width > right ? x - 8 - width : x + 8, left, right - width);
+  c.fillStyle = "#102030ed";
+  c.fillRect(at, bottom - 20, width, 18);
+  c.fillStyle = "#ffffff";
+  c.fillText(text, at + 6, bottom - 8);
 }
 function setVisibility(id, visible) {
   if (map?.getLayer(id))
@@ -1314,7 +1376,7 @@ async function runCoverage() {
     };
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=antenna-2", import.meta.url),
+      new URL("./coverage-worker.mjs?v=antenna-3", import.meta.url),
       {
         type: "module",
       },
