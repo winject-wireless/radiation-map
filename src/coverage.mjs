@@ -4,7 +4,7 @@ import {
   link,
   interpolate,
   R,
-} from "./rf.mjs?v=wide-radius";
+} from "./rf.mjs?v=longley-rice";
 import {
   RAY,
   RESULT,
@@ -12,10 +12,10 @@ import {
   obstruction,
   reduceProfiles,
   treeReach,
-} from "./diffraction.mjs?v=wide-radius";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=wide-radius";
-import { mercator, unproject } from "./terrain.mjs?v=wide-radius";
-import { obstructionSampler } from "./obstacles.mjs?v=wide-radius";
+} from "./diffraction.mjs?v=longley-rice";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=longley-rice";
+import { mercator, unproject } from "./terrain.mjs?v=longley-rice";
+import { obstructionSampler } from "./obstacles.mjs?v=longley-rice";
 
 // Reduces terrain profiles on the GPU like reduceProfiles(). Frequencies and EIRP budgets stay
 // in the shared CPU model. null without WebGPU.

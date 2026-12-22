@@ -80,7 +80,7 @@ Calculate B→A with corresponding frequency, gains, powers, cable losses and th
 Model choices (validate against reference implementations before release):
 - Free-space path loss (analytical baseline); do not label blocked free-space estimates as measured performance.
 - Terrain profile with Earth-curvature and ITU-R P.526 diffraction as a separate appropriate model/approximation; avoid double counting diffraction when using ITM.
-- NTIA Longley–Rice ITM point-to-point for appropriate terrestrial links; document validity and warn outside it, especially short paths (NTIA overview describes distances above 1 km). Use official C++ source compiled to WASM as reference; compare CPU and GPU against it before GPU rollout.
+- NTIA Longley–Rice ITM point-to-point for appropriate terrestrial links; document validity and warn outside it, especially short paths (NTIA overview describes distances above 1 km). Use official C++ source compiled to WASM as reference; compare CPU and GPU against it before GPU rollout. Implemented as a JavaScript port for link analysis instead of WASM, since the app has no build step. It is tested against results of the official C++ code.
 - Optional two-ray ground reflection for suitable scenarios, with explicit ground electrical parameters; not a universal low-height model.
 - Investigate ITU-R P.528 for aeronautical propagation and applicable low-altitude terrain-obstructed limitations. Do not treat terrestrial ITM as a guaranteed air-ground model. Defer model until independently validated.
 

@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=wide-radius";
+} from "./coverage-map.mjs?v=longley-rice";
 import {
   metaTile,
   registerOverlays,
@@ -12,15 +12,15 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=wide-radius";
+} from "./overlays.mjs?v=longley-rice";
 import {
   Obstacles,
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=wide-radius";
+} from "./obstacles.mjs?v=longley-rice";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=wide-radius";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=longley-rice";
 import {
   R,
   C,
@@ -34,8 +34,8 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=wide-radius";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=wide-radius";
+} from "./rf.mjs?v=longley-rice";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=longley-rice";
 import {
   cleanStations,
   cleanView,
@@ -43,7 +43,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=wide-radius";
+} from "./workspace.mjs?v=longley-rice";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -283,7 +283,7 @@ async function updateReadings() {
         pointName(origin) +
         " " +
         (result
-          ? f(result.ab.rx) + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
+          ? estimates(result.ab, "rx") + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
           : "no data");
     }
     $("reading" + i).textContent = reading;
@@ -557,6 +557,7 @@ function resetResult(msg) {
     $("margin" + d).className = "margin";
     $("budget" + d).textContent = "EIRP —";
     $("loss" + d).textContent = "Path loss —";
+    $("itm" + d).textContent = "";
     showAngles(d, null, null);
   }
   $("los").textContent = "—";
@@ -580,6 +581,13 @@ function showAngles(dir, azimuth, elevation) {
   $("azNeedle" + dir).setAttribute("transform", `rotate(${azimuth ?? 0})`);
   $("elNeedle" + dir).setAttribute("transform", `rotate(${-(elevation ?? 0)})`);
 }
+// Value of one direction by both models, the better one first, or by the only one.
+function estimates(q, key) {
+  const values = [q, q.itm].filter(Boolean).map((x) => x[key]),
+    [high, low] = [Math.max(...values), Math.min(...values)].map((x) => signed(x, key));
+  return high === low ? high : high + " to " + low;
+}
+const signed = (x, key) => (key === "margin" && x >= 0 ? "+" : "") + f(x);
 function renderResult(res) {
   const [from, to] = pair().map((i) => stations[i]);
   showAngles("AB", bearing(from, to), res.ab.elevation);
@@ -588,15 +596,24 @@ function renderResult(res) {
     ["AB", res.ab, from, to],
     ["BA", res.ba, to, from],
   ]) {
-    $("rx" + dir).innerHTML = f(q.rx) + " <small>dBm</small>";
-    $("rx" + dir).className = "value " + (q.margin >= 0 ? "good" : "bad");
-    $("margin" + dir).textContent =
-      "Margin " + (q.margin >= 0 ? "+" : "") + f(q.margin) + " dB";
-    $("margin" + dir).className = "margin " + (q.margin >= 0 ? "good" : "bad");
+    const enough = q.margin >= 0,
+      agreed = !q.itm || q.itm.margin >= 0 === enough,
+      verdict = agreed ? (enough ? "good" : "bad") : "warn";
+    $("rx" + dir).innerHTML = estimates(q, "rx") + " <small>dBm</small>";
+    $("rx" + dir).className = "value " + verdict;
+    $("margin" + dir).textContent = "Margin " + estimates(q, "margin") + " dB";
+    $("margin" + dir).className = "margin " + verdict;
     $("budget" + dir).textContent =
       "EIRP " + f(eirp(tx)) + " dBm · RX gain " + f(receiveGain(rx)) + " dB";
+    $("itm" + dir).textContent =
+      q.itm === undefined
+        ? ""
+        : q.itm
+          ? "Longley–Rice: path " + f(q.itm.loss) + " dB · terrain " + f(q.itm.diff) + " dB" +
+            (q.itm.unusual ? " · ⚠ outside its usual range" : "")
+          : "Longley–Rice: not valid for this path";
     $("loss" + dir).textContent =
-      "Path " +
+      (q.itm ? "P.526: path " : "Path ") +
       f(q.loss) +
       " dB · diffraction " +
       f(q.diff) +
@@ -1394,7 +1411,7 @@ async function runCoverage() {
       throw Error("No grid point in this area. Use a finer grid or a larger radius.");
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=wide-radius", import.meta.url),
+      new URL("./coverage-worker.mjs?v=longley-rice", import.meta.url),
       {
         type: "module",
       },

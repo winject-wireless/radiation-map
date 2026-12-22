@@ -1,0 +1,14 @@
+[
+  {"h": [10, 10], "mhz": 915, "epsilon": 22, "sigma": 0.003, "vertical": true, "n": 400, "spacing": 25, "base": 50, "height": 0, "waves": 1, "ns": 299.413287817, "loss": 8.658948382, "mode": "sight", "unusual": false},
+  {"h": [30, 5], "mhz": 433, "epsilon": 22, "sigma": 0.003, "vertical": true, "n": 300, "spacing": 30, "base": 20, "height": 25, "waves": 3.3, "ns": 318.856084058, "loss": 16.03730754, "mode": "sight", "unusual": true},
+  {"h": [2, 2], "mhz": 2400, "epsilon": 15, "sigma": 0.005, "vertical": false, "n": 200, "spacing": 10, "base": 5, "height": 8, "waves": 5.1, "ns": 300.716188512, "loss": 43.84612628, "mode": "sight", "unusual": true},
+  {"h": [5, 5], "mhz": 915, "epsilon": 22, "sigma": 0.003, "vertical": true, "n": 1000, "spacing": 68, "base": 40, "height": 900, "waves": 0.9, "ns": 281.121888697, "loss": 117.1166515, "mode": "diffraction", "unusual": true},
+  {"h": [20, 3], "mhz": 868, "epsilon": 22, "sigma": 0.003, "vertical": true, "n": 777, "spacing": 41.3, "base": 100, "height": 350, "waves": 4.7, "ns": 330.245159898, "loss": 82.76717086, "mode": "diffraction", "unusual": true},
+  {"h": [100, 1.5], "mhz": 144, "epsilon": 15, "sigma": 0.005, "vertical": true, "n": 500, "spacing": 90, "base": 10, "height": 200, "waves": 7.9, "ns": 297.526976925, "loss": 70.3432354, "mode": "sight", "unusual": true},
+  {"h": [8, 60], "mhz": 5800, "epsilon": 22, "sigma": 0.003, "vertical": false, "n": 640, "spacing": 55, "base": 300, "height": 600, "waves": 2.4, "ns": 290.46883342, "loss": 147.4659852, "mode": "sight", "unusual": true},
+  {"h": [0.6, 0.6], "mhz": 30, "epsilon": 80, "sigma": 5, "vertical": true, "n": 100, "spacing": 15, "base": 0, "height": 3, "waves": 2.2, "ns": 300.945424894, "loss": 0, "mode": "sight", "unusual": true},
+  {"h": [15, 15], "mhz": 915, "epsilon": 22, "sigma": 0.003, "vertical": true, "n": 1500, "spacing": 100, "base": 0, "height": 30, "waves": 6.5, "ns": 300.525361762, "loss": 60.45485186, "mode": "scatter", "unusual": false},
+  {"h": [50, 200], "mhz": 450, "epsilon": 22, "sigma": 0.003, "vertical": true, "n": 2000, "spacing": 120, "base": 200, "height": 500, "waves": 11.3, "ns": 343.034484405, "loss": 107.0107151, "mode": "scatter", "unusual": true},
+  {"h": [2, 900], "mhz": 1300, "epsilon": 22, "sigma": 0.003, "vertical": true, "n": 250, "spacing": 60, "base": 10, "height": 150, "waves": 3.9, "ns": 277.500837141, "loss": 56.32032671, "mode": "sight", "unusual": true},
+  {"h": [4, 6], "mhz": 915, "epsilon": 22, "sigma": 0.003, "vertical": true, "n": 6, "spacing": 400, "base": 10, "height": 90, "waves": 0.8, "ns": 299.060845064, "loss": 58.66698999, "mode": "sight", "unusual": true}
+]
