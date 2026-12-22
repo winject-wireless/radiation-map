@@ -1,5 +1,9 @@
-import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs";
-import { canopyHeight } from "./obstacles.mjs?v=overlay-1";
+import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=review-1";
+import {
+  CANOPY_SIZE,
+  CANOPY_Z,
+  importedHeight,
+} from "./obstacles.mjs?v=review-1";
 
 export const ramps = {
   elevation: [
@@ -44,14 +48,33 @@ export function canopyBounds(r) {
     latitude((1 - r.north / half) / 2),
   ];
 }
+// Paints one map tile: canopy tiles first, then the imported raster over its window.
+export function treePixels(dst, tile, z, x, y, size) {
+  // Beyond native zoom, tile is the native ancestor and only a part of it is drawn.
+  const parts = 2 ** Math.max(0, z - CANOPY_Z),
+    scale = CANOPY_SIZE / (size * parts),
+    left = (x % parts) * size,
+    top = (y % parts) * size;
+  for (let row = 0; row < size; row++)
+    for (let col = 0; col < size; col++) {
+      const h =
+        tile[
+          Math.floor((top + row) * scale) * CANOPY_SIZE +
+            Math.floor((left + col) * scale)
+        ];
+      if (h > 0) paintPixel(dst, 4 * (row * size + col), h, ramps.vegetation);
+    }
+}
 export function canopyPixels(dst, r, z, x, y, size) {
   const n = 2 ** z;
   for (let row = 0; row < size; row++) {
-    const lat = latitude((y + (row + 0.5) / size) / n);
+    const v = (y + (row + 0.5) / size) / n;
     for (let col = 0; col < size; col++) {
-      const lon = ((x + (col + 0.5) / size) / n) * 360 - 180;
-      const h = canopyHeight({ lat, lon }, r);
-      if (h > 0) paintPixel(dst, 4 * (row * size + col), h, ramps.vegetation);
+      const h = importedHeight((x + (col + 0.5) / size) / n, v, r);
+      if (Number.isNaN(h)) continue;
+      const i = 4 * (row * size + col);
+      if (h > 0) paintPixel(dst, i, h, ramps.vegetation);
+      else dst.fill(0, i, i + 4);
     }
   }
 }
@@ -67,10 +90,10 @@ export function elevationAt({ lat, lng }) {
   }
   return NaN;
 }
-export function registerOverlays(lib, layers) {
+export function registerOverlays(lib, obstacles) {
   lib.addProtocol("rfheight", async ({ url }, { signal }) => {
     const [name, z, x, y] = url.slice("rfheight://".length).split("/");
-    const size = name === "elevation" ? 512 : 256;
+    const size = 512;
     const c = document.createElement("canvas");
     c.width = c.height = size;
     const ctx = c.getContext("2d", { willReadFrequently: true });
@@ -99,8 +122,17 @@ export function registerOverlays(lib, layers) {
       if (demTiles.size > 32) demTiles.delete(demTiles.keys().next().value);
     } else {
       img = ctx.createImageData(size, size);
-      if (layers.canopy)
-        canopyPixels(img.data, layers.canopy, +z, +x, +y, size);
+      const up = Math.max(0, z - CANOPY_Z);
+      // A failed tile must not hide an import that covers the same place.
+      const tile = await obstacles.stores.trees
+        .load(z - up, x >> up, y >> up)
+        .catch((e) => {
+          if (!obstacles.canopy) throw e;
+        });
+      signal.throwIfAborted();
+      if (tile) treePixels(img.data, tile, +z, +x, +y, size);
+      if (obstacles.canopy)
+        canopyPixels(img.data, obstacles.canopy, +z, +x, +y, size);
     }
     ctx.putImageData(img, 0, 0);
     const blob = await new Promise((resolve) => c.toBlob(resolve));
@@ -113,17 +145,18 @@ export function installOverlays(map, canopy) {
   const before = map.getLayer("terrain-shade") ? "terrain-shade" : undefined;
   for (const name of ["elevation", "vegetation"]) {
     const trees = name === "vegetation";
-    if ((trees && !canopy) || map.getSource(name)) continue;
+    if (map.getSource(name)) continue;
     map.addSource(name, {
       type: "raster",
       tiles: ["rfheight://" + name + "/{z}/{x}/{y}"],
-      tileSize: trees ? 256 : 512,
-      maxzoom: trees ? 19 : 12,
+      tileSize: 512,
+      // An import can be finer than the canopy tiles.
+      maxzoom: trees ? (canopy ? 18 : CANOPY_Z) : 12,
       ...(trees
         ? {
-            bounds: canopyBounds(canopy),
+            minzoom: 8, // files are zoom 7, coarser views would need several per tile
             attribution:
-              '<a href="https://datasets.wri.org/datasets/meta-tree-canopy-height">Meta / WRI canopy</a>',
+              '<a href="https://registry.opendata.aws/dataforgood-fb-forestsv2/">Meta / WRI canopy v2 (CC BY 4.0)</a>',
           }
         : {
             attribution:

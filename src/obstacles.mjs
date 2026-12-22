@@ -1,65 +1,290 @@
-// Index small OSM footprints in ~110 m latitude bins, independent of map zoom.
-export function buildings(elements) {
-  const bins = new Map();
-  let count = 0;
-  for (const { geometry: ring, tags = {} } of elements) {
-    if (!ring || ring.length < 4 || tags.building === "no") continue;
-    const metres = /^([\d.]+)\s*m?$/.exec(tags.height || "");
-    const height =
-      Number(metres?.[1]) || Number(tags["building:levels"]) * 3 || 6;
-    if (!(height > 0 && height < 1200)) continue;
-    const xs = ring.map((p) => Math.floor(p.lon * 1000)),
-      ys = ring.map((p) => Math.floor(p.lat * 1000));
-    const west = Math.min(...xs),
-      east = Math.max(...xs),
-      south = Math.min(...ys),
-      north = Math.max(...ys);
-    const item = { ring, height };
-    count++;
-    for (let x = west; x <= east; x++)
-      for (let y = south; y <= north; y++) {
-        const key = x * 200000 + y;
-        if (!bins.has(key)) bins.set(key, []);
-        bins.get(key).push(item);
+import { mercator, tileFinder, tilePosition } from "./terrain.mjs?v=review-1";
+import { decodeBuildings } from "./mvt.mjs?v=review-1";
+import { TileStore } from "./tiles.mjs?v=review-1";
+
+export const BUILDING_Z = 14,
+  CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile
+  CANOPY_SIZE = 512;
+const EXTENT = 4096,
+  BINS = 128;
+
+// Packs footprints of one tile into typed arrays with a 128 x 128 lookup grid.
+// Rings are flat x, y lists in tile units of 4096.
+export function buildingTile(features) {
+  const kept = features.filter((b) => b.height > 0 && b.height < 1200),
+    height = Float32Array.from(kept, (b) => b.height),
+    firstRing = [0],
+    firstPoint = [0],
+    points = [],
+    bins = Array.from({ length: BINS * BINS }, () => []);
+  const bin = (v) => Math.max(0, Math.min(BINS - 1, Math.floor((v * BINS) / EXTENT)));
+  kept.forEach(({ rings }, i) => {
+    let west = Infinity,
+      east = -Infinity,
+      north = Infinity,
+      south = -Infinity;
+    for (const ring of rings) {
+      for (let k = 0; k < ring.length; k += 2) {
+        points.push(ring[k], ring[k + 1]);
+        west = Math.min(west, ring[k]);
+        east = Math.max(east, ring[k]);
+        north = Math.min(north, ring[k + 1]);
+        south = Math.max(south, ring[k + 1]);
       }
-  }
-  return { bins, count };
+      firstPoint.push(points.length / 2);
+    }
+    firstRing.push(firstPoint.length - 1);
+    // Tiles repeat a margin of their neighbours. Those parts are found in the other tile.
+    if (east < 0 || west >= EXTENT || south < 0 || north >= EXTENT) return;
+    for (let y = bin(north); y <= bin(south); y++)
+      for (let x = bin(west); x <= bin(east); x++) bins[y * BINS + x].push(i);
+  });
+  const firstItem = [0];
+  for (const b of bins) firstItem.push(firstItem.at(-1) + b.length);
+  return {
+    height,
+    firstRing: Uint32Array.from(firstRing),
+    firstPoint: Uint32Array.from(firstPoint),
+    points: Float32Array.from(points),
+    firstItem: Uint32Array.from(firstItem),
+    items: Uint32Array.from(bins.flat()),
+  };
 }
-function inside({ lon, lat }, ring) {
+// Even-odd rule over all rings, so courtyards and multipolygons work.
+function inside(tile, building, x, y) {
+  const { firstRing, firstPoint, points } = tile;
   let hit = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i],
-      b = ring[j];
-    if (
-      a.lat > lat !== b.lat > lat &&
-      lon < ((b.lon - a.lon) * (lat - a.lat)) / (b.lat - a.lat) + a.lon
-    )
-      hit = !hit;
+  for (let r = firstRing[building]; r < firstRing[building + 1]; r++) {
+    const start = firstPoint[r],
+      end = firstPoint[r + 1];
+    for (let i = start, j = end - 1; i < end; j = i++) {
+      const ay = points[2 * i + 1],
+        by = points[2 * j + 1];
+      if (ay > y === by > y) continue;
+      const ax = points[2 * i],
+        bx = points[2 * j];
+      if (x < ((bx - ax) * (y - ay)) / (by - ay) + ax) hit = !hit;
+    }
   }
   return hit;
 }
-export function canopyHeight(p, r) {
-  const x = r.mercator ? (p.lon * 20037508.342789244) / 180 : p.lon;
+function roofHeight(tile, u, v) {
+  const x = u * EXTENT,
+    y = v * EXTENT,
+    cell = Math.floor(v * BINS) * BINS + Math.floor(u * BINS);
+  let roof = 0;
+  for (let k = tile.firstItem[cell]; k < tile.firstItem[cell + 1]; k++) {
+    const building = tile.items[k];
+    if (tile.height[building] > roof && inside(tile, building, x, y))
+      roof = tile.height[building];
+  }
+  return roof;
+}
+// Raster index of a Mercator position, or -1 outside the imported window.
+const HALF = 20037508.342789244;
+function canopyCell(u, v, r) {
+  const x = r.mercator ? (2 * u - 1) * HALF : u * 360 - 180;
   const y = r.mercator
-    ? 6378137 * Math.asinh(Math.tan((p.lat * Math.PI) / 180))
-    : p.lat;
+    ? (1 - 2 * v) * HALF
+    : (Math.atan(Math.sinh(Math.PI * (1 - 2 * v))) * 180) / Math.PI;
   const col = Math.floor(((x - r.west) * r.width) / (r.east - r.west));
   const row = Math.floor(((r.north - y) * r.height) / (r.north - r.south));
-  if (col < 0 || row < 0 || col >= r.width || row >= r.height) return 0;
-  const h = r.data[row * r.width + col];
+  if (col < 0 || row < 0 || col >= r.width || row >= r.height) return -1;
+  return row * r.width + col;
+}
+// Height in an imported raster, or NaN outside its window.
+export function importedHeight(u, v, r) {
+  const cell = canopyCell(u, v, r);
+  if (cell < 0) return NaN;
+  const h = r.data[cell];
   return h !== r.nodata && h > 0 && h < 150 ? h : 0;
 }
-export function obstruction(p, layers) {
-  let roof = 0;
-  const matches = layers.buildings?.bins.get(
-    Math.floor(p.lon * 1000) * 200000 + Math.floor(p.lat * 1000),
+const treeHeight = (tile, x, y) =>
+  tile[Math.floor(y * CANOPY_SIZE) * CANOPY_SIZE + Math.floor(x * CANOPY_SIZE)];
+// Returns (u, v) => surface height above ground. layers: { buildings, trees, canopy }.
+// buildings and trees map "x/y" to tiles, canopy is an imported raster that
+// replaces the tree tiles inside its window.
+export function obstructionSampler({ buildings, trees, canopy }) {
+  const findRoof = buildings?.size ? tileFinder(buildings, BUILDING_Z) : null,
+    findTree = trees?.size ? tileFinder(trees, CANOPY_Z) : null;
+  return (u, v) => {
+    const roof = findRoof ? findRoof(u, v, roofHeight, 0) : 0;
+    let tree = canopy ? importedHeight(u, v, canopy) : NaN;
+    if (Number.isNaN(tree)) tree = findTree ? findTree(u, v, treeHeight, 0) : 0;
+    if (roof === 0 && tree === 0) return 0;
+    return roof >= tree ? roof : -tree; // sign identifies the visible surface in the profile
+  };
+}
+
+let buildingUrl;
+// OpenStreetMap buildings from OpenFreeMap vector tiles (OpenMapTiles schema).
+// render_height is the tagged height, levels x 3.66 m, or 5 m when unknown.
+async function fetchBuildings(z, x, y) {
+  buildingUrl ??= fetch("https://tiles.openfreemap.org/planet", {
+    signal: AbortSignal.timeout(15000),
+  })
+    .then((r) => {
+      if (!r.ok) throw Error("OpenFreeMap HTTP " + r.status);
+      return r.json();
+    })
+    .then((json) => json.tiles[0]);
+  let template;
+  try {
+    template = await buildingUrl;
+  } catch (e) {
+    buildingUrl = undefined;
+    throw e;
+  }
+  const url = template.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+  const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) throw Error("OpenFreeMap HTTP " + response.status);
+  return buildingTile(decodeBuildings(await response.arrayBuffer()));
+}
+// Meta / WRI CHMv2, 95th percentile canopy height in 9.55 m cells, in metres.
+// The public bucket sends no CORS headers, so a TiTiler server reads it for us.
+// It is ours, see deploy/meta-vegetation-titiler. The public server at
+// https://titiler.xyz/cog/tiles/WebMercatorQuad/ takes the same requests.
+const TITILER =
+    "https://therooftoppri.nz/meta-vegetation-titiler/cog/tiles/WebMercatorQuad/",
+  CHM =
+    "https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/dinov3_global_chm_v2_ml3_10m_p95/chm/";
+export function canopyTileUrl(z, x, y) {
+  // Files are zoom 7 quadkeys.
+  let key = "";
+  for (let i = z - 1; i >= z - 7; i--)
+    key += ((x >> i) & 1) + 2 * ((y >> i) & 1);
+  return (
+    TITILER +
+    [z, x, y].join("/") +
+    ".png?tilesize=" +
+    CANOPY_SIZE +
+    "&url=" +
+    encodeURIComponent(CHM + key + ".tif")
   );
-  if (matches)
-    for (const b of matches)
-      if (inside(p, b.ring)) roof = Math.max(roof, b.height);
-  const tree = layers.canopy ? canopyHeight(p, layers.canopy) : 0;
-  if (roof === 0 && tree === 0) return 0;
-  return roof >= tree ? roof : -tree; // sign identifies the visible surface in the profile
+}
+async function fetchCanopy(z, x, y) {
+  const response = await fetch(canopyTileUrl(z, x, y), {
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) {
+    // Open ocean has no file. Our server answers 404, titiler.xyz a 500 naming it.
+    const body = await response.text();
+    if (response.status === 404 || /response code: 404/.test(body)) return null;
+    throw Error("Canopy HTTP " + response.status);
+  }
+  const image = await createImageBitmap(await response.blob(), {
+    colorSpaceConversion: "none",
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = CANOPY_SIZE;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0);
+  image.close();
+  const rgba = ctx.getImageData(0, 0, CANOPY_SIZE, CANOPY_SIZE).data,
+    heights = new Uint8Array(CANOPY_SIZE * CANOPY_SIZE);
+  for (let i = 0; i < heights.length; i++) {
+    const h = rgba[4 * i];
+    if (rgba[4 * i + 3] === 255 && h < 150) heights[i] = h;
+  }
+  return heights;
+}
+
+function pathTiles(points, z) {
+  const found = new Map();
+  let lastX, lastY;
+  for (const p of points) {
+    const t = tilePosition(p, z),
+      x = Math.floor(t.x),
+      y = Math.floor(t.y);
+    if (x === lastX && y === lastY) continue;
+    lastX = x;
+    lastY = y;
+    found.set(x + "/" + y, [x, y]);
+  }
+  return [...found.values()];
+}
+function boxTiles({ w, s, east, n }, z) {
+  const a = tilePosition({ lat: n, lon: w }, z),
+    b = tilePosition({ lat: s, lon: east }, z),
+    out = [];
+  for (let x = Math.floor(a.x); x <= Math.floor(b.x); x++)
+    for (let y = Math.floor(a.y); y <= Math.floor(b.y); y++) out.push([x, y]);
+  return out;
+}
+// Buildings and tree canopy for the model, loaded on demand around paths and areas.
+export class Obstacles {
+  constructor(stores) {
+    this.stores = stores ?? {
+      buildings: new TileStore(fetchBuildings),
+      trees: new TileStore(fetchCanopy, { max: 128, jobMax: 64, parallel: 4 }),
+    };
+    this.use = { buildings: true, trees: true };
+    this.canopy = null;
+  }
+  get active() {
+    return this.use.buildings || this.use.trees;
+  }
+  // Layers available now, tiles still to load, and names of layers that failed.
+  select(addresses, corners) {
+    const layers = {},
+      wanted = [],
+      failed = [];
+    const add = (name, z, label) => {
+      const found = this.stores[name].select(z, addresses(z));
+      layers[name] = found.tiles;
+      wanted.push(...found.wanted);
+      if (found.failed) failed.push(label);
+    };
+    if (this.use.buildings) add("buildings", BUILDING_Z, "buildings");
+    if (this.use.trees) {
+      layers.canopy = this.canopy;
+      // An import covering both ends of a line, or opposite corners of an area, covers it all.
+      if (!this.canopy || corners.some((p) => !this.importCovers(p)))
+        add("trees", CANOPY_Z, "canopy");
+    }
+    return { layers, wanted, failed };
+  }
+  // Canopy height for the map readout, from the sharpest tile already loaded.
+  treeHeightAt(p) {
+    const { u, v } = mercator(p);
+    const imported = this.canopy ? importedHeight(u, v, this.canopy) : NaN;
+    if (!Number.isNaN(imported)) return imported;
+    for (let z = CANOPY_Z; z >= 8; z--) {
+      const x = u * 2 ** z,
+        y = v * 2 ** z;
+      const tile = this.stores.trees.tiles.get(
+        [z, Math.floor(x), Math.floor(y)].join("/"),
+      );
+      if (tile) return treeHeight(tile, x % 1, y % 1);
+    }
+    return NaN;
+  }
+  importCovers(p) {
+    const { u, v } = mercator(p);
+    return canopyCell(u, v, this.canopy) >= 0;
+  }
+  path(points) {
+    return this.select((z) => pathTiles(points, z), [points[0], points.at(-1)]);
+  }
+  area(b) {
+    return this.select(
+      (z) => boxTiles(b, z),
+      [
+        { lon: b.w, lat: b.s },
+        { lon: b.east, lat: b.n },
+      ],
+    );
+  }
+  // Failures are remembered by the stores and reported by the next select().
+  async load(wanted, progress) {
+    let done = 0;
+    await Promise.allSettled(
+      wanted.map(({ store, z, x, y }) =>
+        store.load(z, x, y).finally(() => progress?.(++done / wanted.length)),
+      ),
+    );
+  }
 }
 export function canopyWindow(image, center, mercator) {
   const width = image.getWidth(),

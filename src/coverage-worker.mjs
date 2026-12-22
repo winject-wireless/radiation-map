@@ -1,24 +1,18 @@
-import { Terrain } from "./terrain.mjs";
-import { calculate, accelerator } from "./coverage.mjs?v=stations-2";
+import { terrainSampler } from "./terrain.mjs?v=review-1";
+import { calculate, accelerator } from "./coverage.mjs?v=review-1";
 self.onmessage = async ({ data }) => {
   try {
-    const terrain = new Terrain();
-    terrain.tiles = data.tiles;
     const gpu =
       data.opts.model === "terrain"
         ? await accelerator().catch(() => null)
         : null;
-    const result = await calculate(
+    const { values, valid, invalid, engine } = await calculate(
       data,
-      (p) => terrain.sample(p),
+      terrainSampler(data.tiles),
       gpu,
       (progress, engine) => postMessage({ progress, engine }),
     );
-    postMessage(result, [
-      result.values.buffer,
-      result.outgoing.buffer,
-      result.incoming.buffer,
-    ]);
+    postMessage({ values, valid, invalid, engine }, [values.buffer]);
   } catch (e) {
     postMessage({ error: e.message });
   }

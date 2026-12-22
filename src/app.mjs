@@ -5,15 +5,14 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=1";
+} from "./overlays.mjs?v=review-1";
 import {
-  buildings,
+  Obstacles,
   loadCanopy,
-  canopyHeight,
-  obstruction,
-} from "./obstacles.mjs?v=overlay-1";
-const layers = {};
-import { basemapStyle, loadEsriStyle } from "./basemaps.mjs?v=2";
+  obstructionSampler,
+} from "./obstacles.mjs?v=review-1";
+const obstacles = new Obstacles();
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=review-1";
 import {
   R,
   C,
@@ -23,7 +22,7 @@ import {
   link,
   clamp,
 } from "./rf.mjs?v=stations-2";
-import { Terrain, TILE_ENDPOINT } from "./terrain.mjs";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=review-1";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -43,8 +42,15 @@ const stations = [
     sensitivity: -120,
   },
 ];
-for (const station of stations)
-  Object.assign(station, { reference: "AGL", beam: 0, azimuth: 0, tilt: 0 });
+stations.forEach((station, i) =>
+  Object.assign(station, {
+    name: "AB"[i],
+    reference: "AGL",
+    beam: 0,
+    azimuth: 0,
+    tilt: 0,
+  }),
+);
 const fields = [
   ["agl", "Height (m)", 0, 10000, 1],
   ["eirp", "EIRP (dBm)", -50, 70, 1],
@@ -62,10 +68,20 @@ let map,
   timer,
   contourSource;
 let pin = null,
+  unplaced = null, // station just added, dropped again if its placement is cancelled
   auto = false,
   refresh,
   worker;
-const pointName = (i) => (i < 26 ? String.fromCharCode(65 + i) : "S" + (i + 1));
+const HINT = "Drag a point or select its pin to place it.",
+  ESRI_ERROR = "Esri World Imagery unavailable here. Try another basemap.";
+const pointName = (i) => stations[i].name;
+// Names stay with their station, so removing C does not rename D.
+function freeName() {
+  for (let i = 0; ; i++) {
+    const name = i < 26 ? String.fromCharCode(65 + i) : "S" + (i + 1);
+    if (!stations.some((s) => s.name === name)) return name;
+  }
+}
 const pair = () => [+$("from").value, +$("to").value];
 const names = () => pair().map(pointName);
 function syncPair(left, right) {
@@ -77,35 +93,67 @@ function updateDirections() {
   $("dirAB").textContent = a + " → " + b + " · RX at " + b;
   $("dirBA").textContent = b + " → " + a + " · RX at " + a;
 }
-function updateReadings() {
-  const origin = +$("origin").value,
-    candidate = +$("candidate").value;
-  stations.forEach((s, i) => {
-    let reading = "";
-    if (rawCoverage) {
-      const {
-        bounds: { w, east, s: south, n },
-        num,
-        outgoing,
-        incoming,
-      } = rawCoverage;
-      const target = stations[i === origin ? candidate : i];
-      const x = Math.floor(((target.lon - w) * num) / (east - w)),
-        y = Math.floor(((n - target.lat) * num) / (n - south));
-      const value =
-        x >= 0 && y >= 0 && x < num && y < num
-          ? (i === origin ? incoming : outgoing)[y * num + x]
-          : NaN;
+// Exact link with each station's own height, power and beam. result is null when
+// unavailable. Obstacles use the tiles loaded so far: missing ones are requested,
+// then every link is calculated again.
+async function pointLink(i, j) {
+  const a = { ...stations[i], freq: frequency() },
+    b = { ...stations[j], freq: frequency() },
+    opts = options(),
+    d = distance(a, b);
+  if (d < 1 || d > 120000) return { result: null };
+  const p = profilePoints(a, b, step());
+  const ground = terrainSampler(await terrain.prepare(p));
+  const { layers, wanted, failed } = obstacles.path(p);
+  const obstacle = obstructionSampler(layers);
+  for (const x of p) {
+    const { u, v } = mercator(x);
+    x.h = ground(u, v);
+    x.obstacle = obstacle(u, v);
+  }
+  requestTiles(wanted);
+  return { result: link(p, a, b, opts), loading: wanted.length > 0, failed };
+}
+let queued = new Map(),
+  queueTimer;
+// Wait for a pause, so dragging does not request tiles along the way.
+function requestTiles(wanted) {
+  if (!wanted.length) return;
+  for (const tile of wanted) queued.set(tile.key, tile);
+  $("obstacleStatus").textContent = "Loading buildings and canopy…";
+  clearTimeout(queueTimer);
+  queueTimer = setTimeout(async () => {
+    const batch = [...queued.values()];
+    queued = new Map();
+    await obstacles.load(batch);
+    schedule(false);
+  }, 300);
+}
+// RSSI at every station, straight from the origin. Independent of the coverage grid
+// and its candidate settings.
+let readingRevision = 0;
+async function updateReadings() {
+  const id = ++readingRevision,
+    origin = +$("origin").value;
+  for (let i = 0; i < stations.length; i++) {
+    let reading = "origin";
+    if (i !== origin) {
+      const { result, loading, failed } = await pointLink(origin, i).catch(
+        () => ({ result: null }),
+      );
+      if (id !== readingRevision) return;
       reading =
         "← " +
-        pointName(i === origin ? candidate : origin) +
+        pointName(origin) +
         " " +
-        (Number.isFinite(value) ? f(value) + " dBm" : "no cell");
+        (result
+          ? f(result.ab.rx) + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
+          : "no data");
     }
     $("reading" + i).textContent = reading;
     const badge = markers[i]?.getElement().querySelector("small");
     if (badge) badge.textContent = reading;
-  });
+  }
 }
 function appendStation(i) {
   for (const id of ["origin", "candidate", "from", "to"]) {
@@ -125,11 +173,41 @@ function appendStation(i) {
           `<label>${label}<input autocomplete="off" type="number" data-radio="${i}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${stations[i][key]}"></label>`,
       )
       .join("") +
-    `</div></div></details>`;
+    `</div>${i > 1 ? `<button class="remove" id="remove${i}">Remove station ${name}</button>` : ""}</div></details>`;
   $("stations").append(d);
-  $("pin" + i).onclick = () => arm(pin === i ? null : i);
+  $("pin" + i).onclick = () => (pin === i ? cancelPin() : arm(i));
+  if (i > 1) $("remove" + i).onclick = () => removeStation(i);
+  const field = (key) => d.querySelector(`[data-key="${key}"]`);
+  field("reference").value = stations[i].reference;
+  if (stations[i].reference === "AMSL") field("agl").min = -500;
   updateMarker(i);
-  if (map) addMarker(i);
+  if (map && !markers[i]) addMarker(i);
+}
+// A and B always exist. Later stations shift down one index, so cards and lists are rebuilt.
+function removeStation(i) {
+  arm(null);
+  const lists = ["origin", "candidate", "from", "to"],
+    chosen = lists.map((id) => stations[+$(id).value]),
+    open = [...$("stations").querySelectorAll("details")].map((d) => d.open);
+  const [removed] = stations.splice(i, 1);
+  markers.splice(i, 1)[0]?.remove();
+  open.splice(i, 1);
+  for (const id of lists) $(id).replaceChildren();
+  $("stations").replaceChildren();
+  stations.forEach((_, j) => appendStation(j));
+  $("stations")
+    .querySelectorAll("details")
+    .forEach((d, j) => (d.open = open[j]));
+  lists.forEach((id, k) => {
+    // A removed choice falls back to A, or to B when its partner list already uses A.
+    const kept = stations.indexOf(chosen[k]);
+    const fallback = chosen[k ^ 1] === stations[0] ? 1 : 0;
+    $(id).value = String(kept >= 0 ? kept : fallback);
+  });
+  updateDirections();
+  updateReadings();
+  if (chosen.slice(2).includes(removed)) resetResult("Updating link…");
+  schedule(chosen.slice(0, 2).includes(removed));
 }
 function stationInputs() {
   stations.forEach((_, i) => appendStation(i));
@@ -139,6 +217,7 @@ function stationInputs() {
     const i = stations.length;
     stations.push({
       ...stations[1],
+      name: freeName(),
       reference: "AGL",
       agl: 10,
       beam: 0,
@@ -147,6 +226,7 @@ function stationInputs() {
     });
     appendStation(i);
     arm(i);
+    unplaced = stations[i];
     updateReadings();
   };
   $("stations").addEventListener("change", (e) => {
@@ -167,8 +247,14 @@ function stationInputs() {
     );
   });
 }
+function cancelPin() {
+  const i = stations.indexOf(unplaced);
+  if (i >= 0) removeStation(i);
+  else arm(null);
+}
 function arm(i) {
   pin = i;
+  unplaced = null;
   for (let j = 0; j < stations.length; j++)
     $("pin" + j).setAttribute("aria-pressed", String(j === i));
   $("pinNotice").hidden = i === null;
@@ -188,8 +274,13 @@ function movePoint(i, p, dragging = false) {
   stations[i].lat = clamp(p.lat, -85, 85);
   stations[i].lon = clamp(p.lng, -180, 180);
   updateMarker(i);
-  updateReadings();
   schedule(i === +$("origin").value, dragging);
+}
+// Show the value that is really used: out-of-range input is clamped, blank input gets the default.
+function normalizeNumber(id) {
+  const el = $(id),
+    n = el.valueAsNumber;
+  el.value = Number.isFinite(n) ? clamp(n, +el.min, +el.max) : el.defaultValue;
 }
 function frequency() {
   return clamp(Number($("frequency").value) || 915, 20, 20000);
@@ -201,7 +292,7 @@ function options() {
   };
 }
 function step() {
-  return layers.buildings || layers.canopy
+  return obstacles.active
     ? 5
     : clamp(Number($("step").value) || 30, 10, 300);
 }
@@ -244,18 +335,19 @@ function refreshCoverage(dragging = false) {
 }
 function schedule(affectsCoverage = true, dragging = false) {
   revision++;
-  lastResult = null;
   updateLine();
-  clearTimeout(timer);
-  timer = setTimeout(recompute, 100);
+  // Throttle, not debounce: the link must keep updating during a continuous drag.
+  timer ||= setTimeout(() => {
+    timer = 0;
+    recompute();
+  }, 60);
   if (affectsCoverage) refreshCoverage(dragging);
 }
 async function recompute() {
   const id = ++revision,
-    a = { ...stations[pair()[0]], freq: frequency() },
-    b = { ...stations[pair()[1]], freq: frequency() },
-    opts = options();
-  const d = distance(a, b);
+    ends = pair().map((i) => stations[i]),
+    d = distance(...ends);
+  updateReadings();
   $("distance").textContent = f(d / 1000, 2) + " km";
   $("linkStatus").textContent = "Sampling terrain…";
   if (d < 1 || d > 120000) {
@@ -263,14 +355,8 @@ async function recompute() {
     return;
   }
   try {
-    const p = profilePoints(a, b, step());
-    await terrain.prepare(p);
+    const { result, loading, failed } = await pointLink(...pair());
     if (id !== revision) return;
-    for (const x of p) {
-      x.h = terrain.sample(x);
-      x.obstacle = obstruction(x, layers);
-    }
-    let result = link(p, a, b, opts);
     if (!result) {
       resetResult("Missing elevation or station below terrain");
       return;
@@ -278,8 +364,17 @@ async function recompute() {
     lastResult = result;
     renderResult(result);
     updateLine();
+    if (loading) $("linkStatus").textContent = "Loading buildings and canopy…";
+    else {
+      if (failed.length)
+        $("linkStatus").textContent =
+          "⚠ Missing " + failed.join(" and ") + " on part of the path";
+      $("obstacleStatus").textContent = failed.length
+        ? "⚠ Some " + failed.join(" and ") + " data is unavailable."
+        : "Loads automatically around links and coverage.";
+    }
     $("systemStatus").textContent =
-      "Terrain z12 · " + p.length + " samples · link CPU";
+      "Terrain z12 · " + result.g.points.length + " samples · link CPU";
   } catch (e) {
     if (id === revision) resetResult(e.message || "Terrain unavailable");
   }
@@ -431,7 +526,9 @@ function setVisibility(id, visible) {
 let activeBasemap = "liberty",
   basemapRevision = 0;
 function applyBasemap(name, style) {
-  map.setTerrain(null);
+  // setTerrain throws while a style is loading, and there is no terrain to drop then.
+  if (map.getTerrain()) map.setTerrain(null);
+  if ($("mapNote").textContent === ESRI_ERROR) $("mapNote").textContent = HINT;
   activeBasemap = name;
   map.setStyle(style, { diff: false });
   $("basemap").value = name;
@@ -498,7 +595,7 @@ function installLayers() {
         layer?.id,
       );
     }
-    installOverlays(map, layers.canopy);
+    installOverlays(map, obstacles.canopy);
     if (contourSource && !map.getSource("contour-dem")) {
       map.addSource("contour-dem", {
         type: "vector",
@@ -614,9 +711,12 @@ function addMarker(i) {
   let marker = new maplibregl.Marker({ element: el, draggable: true })
     .setLngLat([stations[i].lon, stations[i].lat])
     .addTo(map);
+  // Look the index up on each event: removing a station shifts later ones.
+  const move = (dragging) =>
+    movePoint(markers.indexOf(marker), marker.getLngLat(), dragging);
   marker.on("dragstart", () => arm(null));
-  marker.on("drag", () => movePoint(i, marker.getLngLat(), true));
-  marker.on("dragend", () => movePoint(i, marker.getLngLat()));
+  marker.on("drag", () => move(true));
+  marker.on("dragend", () => move(false));
   markers[i] = marker;
 }
 
@@ -644,7 +744,10 @@ function initMap() {
         "Contour renderer unavailable; map and RF calculations still work.";
     }
     $("basemap").value = activeBasemap;
-    registerOverlays(maplibregl, layers);
+    registerOverlays(maplibregl, obstacles);
+    maplibregl.addProtocol("esri-world", (request, abort) =>
+      worldImageryTile(request, abort),
+    );
     map = new maplibregl.Map({
       container: "map",
       style: basemapStyle(activeBasemap),
@@ -673,12 +776,19 @@ function initMap() {
     });
     map.on("error", (event) => {
       if (event.sourceId === "esri-world") {
-        $("mapNote").textContent =
-          "Esri World Imagery unavailable here. Try another basemap.";
+        $("mapNote").textContent = ESRI_ERROR;
         return;
       }
       if (!map.isStyleLoaded())
         $("mapNote").textContent = "Map tiles loading or unavailable.";
+    });
+    map.on("data", (event) => {
+      if (
+        event.sourceId === "esri-world" &&
+        event.tile?.state === "loaded" &&
+        $("mapNote").textContent === ESRI_ERROR
+      )
+        $("mapNote").textContent = HINT;
     });
     stations.forEach((_, i) => addMarker(i));
     updateReadings();
@@ -743,7 +853,6 @@ function palette(value, min, max, invert = false) {
 let rawCoverage = null;
 function removeRaster() {
   rawCoverage = null;
-  updateReadings();
   coverage = null;
   $("legend").hidden = true;
   if (map?.getLayer("coverage-raster")) map.removeLayer("coverage-raster");
@@ -753,7 +862,7 @@ function clearCoverage() {
   auto = false;
   stopJob();
   removeRaster();
-  $("mapNote").textContent = "Drag a point or select its pin to place it.";
+  $("mapNote").textContent = HINT;
 }
 function renderCoverage() {
   if (!rawCoverage) return;
@@ -857,10 +966,25 @@ async function runCoverage() {
   try {
     if (bounds.w < -180 || bounds.east > 180 || bounds.n > 85 || bounds.s < -85)
       throw Error("Area crosses supported map bounds.");
-    await terrain.prepareBox(bounds.w, bounds.s, bounds.east, bounds.n);
+    const tiles = await terrain.prepareBox(
+      bounds.w,
+      bounds.s,
+      bounds.east,
+      bounds.n,
+    );
     if (id !== job) return;
+    const { wanted } = obstacles.area(bounds);
+    if (wanted.length)
+      await obstacles.load(wanted, (done) => {
+        if (id !== job) return;
+        $("progress").value = done;
+        $("mapNote").textContent =
+          "Loading buildings and canopy · " + Math.round(done * 100) + "%";
+      });
+    if (id !== job) return;
+    const { layers, failed } = obstacles.area(bounds);
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=stations-2", import.meta.url),
+      new URL("./coverage-worker.mjs?v=review-1", import.meta.url),
       {
         type: "module",
       },
@@ -885,10 +1009,7 @@ async function runCoverage() {
           origin,
           metric,
           limits,
-          outgoing: data.outgoing,
-          incoming: data.incoming,
         };
-        updateReadings();
         renderCoverage();
         $("mapNote").textContent =
           engine +
@@ -898,7 +1019,10 @@ async function runCoverage() {
           ((2 * radius) / num).toFixed(1) +
           " m · " +
           invalid +
-          " unavailable";
+          " unavailable" +
+          (failed.length
+            ? " · ⚠ " + failed.join(" and ") + " missing in part of this area"
+            : "");
         stopJob();
       } catch (e) {
         fail(e.message);
@@ -913,16 +1037,16 @@ async function runCoverage() {
       num,
       bounds,
       step: step(),
-      layers: layers.buildings || layers.canopy ? layers : null,
-      tiles: terrain.tiles,
+      layers: obstacles.active ? layers : null,
+      tiles,
     });
   } catch (e) {
     fail(e.message);
   }
 }
-$("pinCancel").onclick = () => arm(null);
+$("pinCancel").onclick = cancelPin;
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") arm(null);
+  if (e.key === "Escape") cancelPin();
 });
 $("profileToggle").onclick = () => {
   const hide = !$("profile").hidden;
@@ -944,7 +1068,8 @@ for (const [a, b] of [
 ]) {
   $(a).onchange = () => {
     syncPair(a, b);
-    if (a === "origin" || a === "candidate") refreshCoverage();
+    if (a === "origin") schedule();
+    else if (a === "candidate") refreshCoverage();
     else {
       updateDirections();
       resetResult("Updating link…");
@@ -985,9 +1110,15 @@ for (const id of ["shade", "contours", "terrain3d", "coverageVisible"])
     zoomStatus();
   };
 for (const id of ["model", "step", "kfactor", "frequency"])
-  $(id).onchange = () => schedule();
+  $(id).onchange = () => {
+    if (id !== "model") normalizeNumber(id);
+    schedule();
+  };
 for (const id of ["metric", "radius", "grid"])
-  $(id).onchange = () => refreshCoverage();
+  $(id).onchange = () => {
+    if (id === "radius") normalizeNumber(id);
+    refreshCoverage();
+  };
 $("run").onclick = runCoverage;
 $("clear").onclick = clearCoverage;
 $("cancel").onclick = () => {
@@ -999,63 +1130,24 @@ window.addEventListener("load", initMap, { once: true });
 if (document.readyState === "complete") initMap();
 recompute();
 
-let osmRequest,
-  canopyRevision = 0,
-  previousStep;
-function layersChanged() {
+let canopyRevision = 0,
+  previousStep = $("step").value;
+function obstaclesChanged() {
   if (!$("step").disabled) previousStep = $("step").value;
-  $("step").disabled = !!(layers.buildings || layers.canopy);
-  $("step").value = $("step").disabled ? 5 : previousStep;
-  $("obstacleKey").hidden = !layers.buildings && !layers.canopy;
+  $("step").disabled = obstacles.active;
+  $("step").value = obstacles.active ? 5 : previousStep;
+  $("obstacleKey").hidden = !obstacles.active;
   schedule();
 }
-$("loadOSM").onclick = async () => {
-  const origin = { ...stations[+$("origin").value] };
-  const radius = clamp(+$("radius").value || 3, 0.25, 12);
-  const dy = (((radius * 1000) / R) * 180) / Math.PI,
-    dx = dy / Math.cos(rad(origin.lat));
-  const box = [
-    origin.lat - dy,
-    origin.lon - dx,
-    origin.lat + dy,
-    origin.lon + dx,
-  ];
-  osmRequest?.abort();
-  const controller = (osmRequest = new AbortController());
-  $("osmStatus").textContent = "Loading buildings…";
-  try {
-    const response = await fetch("https://overpass-api.de/api/interpreter", {
-      method: "POST",
-      body: new URLSearchParams({
-        data:
-          '[out:json][timeout:25];way["building"](' +
-          box.join(",") +
-          ");out geom;",
-      }),
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]),
-    });
-    if (!response.ok) throw Error("Overpass HTTP " + response.status);
-    const json = await response.json();
-    if (controller !== osmRequest) return;
-    if (json.remark || !Array.isArray(json.elements))
-      throw Error("Incomplete data. Try a smaller radius.");
-    layers.buildings = buildings(json.elements);
-    $("osmStatus").textContent =
-      layers.buildings.count +
-      " buildings · " +
-      radius +
-      " km around " +
-      origin.lat.toFixed(4) +
-      ", " +
-      origin.lon.toFixed(4) +
-      ". Reload after moving.";
-    layersChanged();
-  } catch (e) {
-    if (controller === osmRequest)
-      $("osmStatus").textContent =
-        e.message + (layers.buildings ? " · Previous area retained" : "");
-  }
-};
+for (const [id, name] of [
+  ["useBuildings", "buildings"],
+  ["useTrees", "trees"],
+])
+  $(id).onchange = () => {
+    obstacles.use[name] = $(id).checked;
+    obstaclesChanged();
+  };
+obstaclesChanged();
 $("canopy").onchange = async (e) => {
   const id = ++canopyRevision,
     file = e.target.files[0];
@@ -1075,34 +1167,29 @@ $("canopy").onchange = async (e) => {
       },
     );
     if (id !== canopyRevision) return;
-    layers.canopy = raster;
+    obstacles.canopy = raster;
     refreshTrees();
     $("treeProgress").textContent = "";
     $("treeStatus").textContent =
       raster.width +
       " × " +
       raster.height +
-      " · outside file treated as terrain only";
-    layersChanged();
+      " · Meta v2 tiles are used outside this window";
+    obstaclesChanged();
   } catch (error) {
     if (id !== canopyRevision) return;
     $("treeProgress").textContent = error.message;
     $("treeStatus").textContent =
-      error.message + (layers.canopy ? " · Previous canopy retained" : "");
+      error.message + (obstacles.canopy ? " · Previous canopy retained" : "");
   }
 };
-$("clearLayers").onclick = () => {
-  osmRequest?.abort();
-  osmRequest = null;
+$("clearCanopy").onclick = () => {
   canopyRevision++;
-  delete layers.buildings;
-  delete layers.canopy;
+  obstacles.canopy = null;
   refreshTrees();
   $("treeProgress").textContent = "";
-  $("canopy").value = "";
-  $("osmStatus").textContent = "Uses coverage radius. Sends area to Overpass.";
-  $("treeStatus").textContent = "North-up EPSG:4326 or 3857";
-  layersChanged();
+  $("treeStatus").textContent = "Optional. North-up EPSG:4326 or 3857";
+  obstaclesChanged();
 };
 
 function syncSurfaces() {
@@ -1114,15 +1201,15 @@ function syncSurfaces() {
   }
 }
 function refreshTrees() {
-  $("vegetation").checked = !!layers.canopy;
-  $("fitTrees").disabled = $("vegetation").disabled = !layers.canopy;
-  $("openTrees").textContent = layers.canopy
+  if (obstacles.canopy) $("vegetation").checked = true;
+  $("fitTrees").disabled = $("clearCanopy").disabled = !obstacles.canopy;
+  $("openTrees").textContent = obstacles.canopy
     ? "Replace GeoTIFF"
-    : "Import canopy GeoTIFF";
+    : "Import 1 m GeoTIFF";
   if (!map?.getLayer("terrain-shade")) return;
   if (map.getLayer("vegetation")) map.removeLayer("vegetation");
   if (map.getSource("vegetation")) map.removeSource("vegetation");
-  installOverlays(map, layers.canopy);
+  installOverlays(map, obstacles.canopy);
   syncSurfaces();
 }
 function inspectSurface({ lngLat }) {
@@ -1131,8 +1218,8 @@ function inspectSurface({ lngLat }) {
     const h = elevationAt(lngLat);
     $("elevationValue").textContent = Number.isFinite(h) ? f(h) + " m" : "—";
   }
-  if (layers.canopy && $("vegetation").checked) {
-    const h = canopyHeight({ lon: lngLat.lng, lat: lngLat.lat }, layers.canopy);
+  if ($("vegetation").checked) {
+    const h = obstacles.treeHeightAt({ lon: lngLat.lng, lat: lngLat.lat });
     $("vegetationValue").textContent = h > 0 ? f(h) + " m" : "—";
   }
 }
@@ -1152,6 +1239,6 @@ for (const [id, ramp] of Object.entries(ramps)) {
 }
 $("openTrees").onclick = () => $("canopy").click();
 $("fitTrees").onclick = () => {
-  if (layers.canopy && map)
-    map.fitBounds(canopyBounds(layers.canopy), { padding: 40, maxZoom: 19 });
+  if (obstacles.canopy && map)
+    map.fitBounds(canopyBounds(obstacles.canopy), { padding: 40, maxZoom: 19 });
 };
