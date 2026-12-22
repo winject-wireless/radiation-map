@@ -10,7 +10,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=stations-2" />
+    <link rel="stylesheet" href="./style.css?v=overlay-1" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -19,7 +19,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=stations-2"></script>
+    <script type="module" src="./src/app.mjs?v=overlay-1"></script>
   </head>
   <body>
     <header>
@@ -155,7 +155,8 @@
                 <option value="positron">Light</option>
                 <option value="dark">Dark</option>
                 <option value="satellite">Mapterhorn (10 m)</option>
-                <option value="esri">Esri Satellite HD</option>
+                <option value="esri-public">Esri World Imagery</option>
+                <option value="esri">Esri HD · API key</option>
               </select></label
             ><label class="check"
               ><input autocomplete="off" id="shade" type="checkbox" checked /> Terrain shade</label
@@ -167,6 +168,20 @@
               ><input autocomplete="off" id="coverageVisible" type="checkbox" checked />
               Coverage</label
             >
+            <details id="surfaceTools">
+              <summary>Height layers</summary>
+              <div class="surface-panel">
+                <label class="check"><input autocomplete="off" id="elevation" type="checkbox">Elevation <output id="elevationValue"></output></label>
+                <div class="heightScale" id="elevationScale"></div>
+                <label>Opacity<input autocomplete="off" id="elevationAlpha" type="range" min="0" max="100" value="58"></label>
+                <label class="check"><input autocomplete="off" id="vegetation" type="checkbox" disabled>Meta canopy <output id="vegetationValue"></output></label>
+                <div class="heightScale" id="vegetationScale"></div>
+                <label>Opacity<input autocomplete="off" id="vegetationAlpha" type="range" min="0" max="100" value="80"></label>
+                <a id="getTrees" target="_blank" rel="noopener noreferrer">Download Meta tile at map center ↗ (large)</a>
+                <small id="treeProgress" role="status"></small>
+                <div class="surface-actions"><button id="openTrees">Import canopy GeoTIFF</button><button id="fitTrees" disabled>Fit</button></div>
+              </div>
+            </details>
           </div>
           <div id="pinNotice" hidden>
             <span id="pinText"></span><button id="pinCancel">Cancel</button>

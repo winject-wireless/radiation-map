@@ -888,3 +888,18 @@ button:hover {
 #dirAB,#dirBA {display:inline;margin:0;color:inherit;font-weight:600}
 .station-body .fieldrow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .station-body label {min-width:0}
+
+#surfaceTools summary {cursor:pointer;font-size:12px;font-weight:600;color:#b9deff;padding:5px}
+#surfaceTools:has(input:checked) summary {color:#78e7bd}
+.surface-panel {position:absolute;top:calc(100% + 5px);left:0;z-index:4;display:grid;gap:6px;width:min(282px,calc(100vw - 48px));background:#101c2af7;border:1px solid var(--edge);padding:12px;border-radius:10px;box-shadow:0 6px 18px #0005}
+.map-tools .surface-panel label {width:100%;margin:0;font-size:12px}
+.surface-panel output {margin-left:auto;color:#80e5c5;font-variant-numeric:tabular-nums}
+.surface-panel input[type=range] {flex:1;height:20px;padding:0;accent-color:#64bafa}
+.heightScale {display:flex;justify-content:space-between;background-size:100% 7px;background-repeat:no-repeat;padding-top:9px;font-size:10px;color:#ccdcec}
+.surface-actions {display:flex;gap:7px}
+.surface-actions button:first-child {flex:1}
+.surface-actions button {padding:5px;font-size:11px}
+.map-tools {z-index:3}
+.surface-panel {font-size:11px;max-height:min(290px,39dvh);overflow:auto}
+#treeProgress:empty {display:none}
+#treeProgress {color:#ffcf83}

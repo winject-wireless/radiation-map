@@ -61,7 +61,27 @@ export function obstruction(p, layers) {
   if (roof === 0 && tree === 0) return 0;
   return roof >= tree ? roof : -tree; // sign identifies the visible surface in the profile
 }
-export async function loadCanopy(file) {
+export function canopyWindow(image, center, mercator) {
+  const width = image.getWidth(),
+    height = image.getHeight();
+  if (width * height <= 64000000) return [0, 0, width, height];
+  const [west, south, east, north] = image.getBoundingBox();
+  const x = mercator ? (center.lng * 20037508.342789244) / 180 : center.lng;
+  const y = mercator
+    ? 6378137 * Math.asinh(Math.tan((center.lat * Math.PI) / 180))
+    : center.lat;
+  const col = Math.floor((width * (x - west)) / (east - west));
+  const row = Math.floor((height * (north - y)) / (north - south));
+  if (col < 0 || row < 0 || col >= width || row >= height)
+    throw Error("Center the map inside the canopy tile first.");
+  return [
+    Math.max(0, col - 4000),
+    Math.max(0, row - 4000),
+    Math.min(width, col + 4000),
+    Math.min(height, row + 4000),
+  ];
+}
+export async function loadCanopy(file, center, progress) {
   if (!globalThis.GeoTIFF)
     await new Promise((resolve, reject) => {
       const script = document.createElement("script");
@@ -80,15 +100,29 @@ export async function loadCanopy(file) {
     (keys.ProjectedCSTypeGeoKey || keys.GeographicTypeGeoKey !== 4326)
   )
     throw Error("Reproject to EPSG:4326 or 3857 first.");
-  const width = image.getWidth(),
-    height = image.getHeight();
-  if (width * height > 64000000)
-    throw Error("Clip canopy to 64 million pixels or less.");
-  const [west, south, east, north] = image.getBoundingBox();
   const [dx, dy] = image.getResolution();
   if (!(dx > 0 && dy < 0) || image.fileDirectory.ModelTransformation)
     throw Error("Use a north-up unrotated raster.");
-  const [data] = await image.readRasters({ samples: [0] });
+  const [left, top, right, bottom] = canopyWindow(image, center, mercator);
+  const width = right - left,
+    height = bottom - top;
+  const [x, , , y] = image.getBoundingBox();
+  const west = x + left * dx,
+    north = y + top * dy,
+    east = x + right * dx,
+    south = y + bottom * dy;
+  // Meta's full tiles are stored in one-row strips. Bound concurrent decompression.
+  const batch = Math.max(64, image.getTileHeight());
+  let data;
+  for (let row = top; row < bottom; row += batch) {
+    const [chunk] = await image.readRasters({
+      samples: [0],
+      window: [left, row, right, Math.min(row + batch, bottom)],
+    });
+    data ??= new chunk.constructor(width * height);
+    data.set(chunk, (row - top) * width);
+    progress?.(Math.min(1, (row + batch - top) / height));
+  }
   return {
     data,
     width,

@@ -1,4 +1,9 @@
 export function basemapStyle(name){
+ if(name==='esri-public'){
+  return {version:8,glyphs:CONTOUR_GLYPHS,sources:{
+    'esri-world':{type:'raster',tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:19,attribution:'<a href="https://goto.arcgisonline.com/maps/World_Imagery">'+ESRI_CREDIT+'</a>'}
+  },layers:[{id:'world-imagery',type:'raster',source:'esri-world'}]};
+ }
  if(name!=='satellite'){
   if(!['liberty','positron','dark'].includes(name))throw new Error('Unknown basemap');
   return 'https://tiles.openfreemap.org/styles/'+name;

@@ -1,10 +1,19 @@
 import {
+  metaTile,
+  registerOverlays,
+  installOverlays,
+  elevationAt,
+  ramps,
+  canopyBounds,
+} from "./overlays.mjs?v=1";
+import {
   buildings,
   loadCanopy,
+  canopyHeight,
   obstruction,
-} from "./obstacles.mjs?v=stations-2";
+} from "./obstacles.mjs?v=overlay-1";
 const layers = {};
-import { basemapStyle, loadEsriStyle } from "./basemaps.mjs?v=1";
+import { basemapStyle, loadEsriStyle } from "./basemaps.mjs?v=2";
 import {
   R,
   C,
@@ -465,7 +474,8 @@ async function submitEsri(event) {
 function installLayers() {
   if (!map) return;
   try {
-    const satellite = activeBasemap === "satellite" || activeBasemap === "esri";
+    const satellite =
+      activeBasemap === "satellite" || activeBasemap.startsWith("esri");
     if (!map.getSource("terrain-dem"))
       map.addSource("terrain-dem", {
         type: "raster-dem",
@@ -488,6 +498,7 @@ function installLayers() {
         layer?.id,
       );
     }
+    installOverlays(map, layers.canopy);
     if (contourSource && !map.getSource("contour-dem")) {
       map.addSource("contour-dem", {
         type: "vector",
@@ -563,6 +574,7 @@ function installLayers() {
   }
 }
 function applyToggles() {
+  syncSurfaces();
   setVisibility("terrain-shade", $("shade").checked);
   setVisibility("elevation-contours", $("contours").checked);
   setVisibility("elevation-labels", $("contours").checked);
@@ -587,7 +599,7 @@ function zoomStatus() {
       " · DEM z≤12" +
       (activeBasemap === "satellite"
         ? " · imagery z≤13"
-        : activeBasemap === "esri"
+        : activeBasemap.startsWith("esri")
           ? " · Esri imagery"
           : "") +
       " · contours " +
@@ -632,6 +644,7 @@ function initMap() {
         "Contour renderer unavailable; map and RF calculations still work.";
     }
     $("basemap").value = activeBasemap;
+    registerOverlays(maplibregl, layers);
     map = new maplibregl.Map({
       container: "map",
       style: basemapStyle(activeBasemap),
@@ -646,12 +659,24 @@ function initMap() {
       "bottom-right",
     );
     map.on("style.load", installLayers);
+    const updateDownload = () => {
+      $("getTrees").href = metaTile(map.getCenter());
+    };
+    updateDownload();
+    map.on("moveend", updateDownload);
+    map.on("mousemove", inspectSurface);
+    map.on("click", inspectSurface);
     map.on("zoom", zoomStatus);
     map.on("load", () => {
       zoomStatus();
       $("systemStatus").textContent = "Map ready · global DEM z12";
     });
-    map.on("error", () => {
+    map.on("error", (event) => {
+      if (event.sourceId === "esri-world") {
+        $("mapNote").textContent =
+          "Esri World Imagery unavailable here. Try another basemap.";
+        return;
+      }
       if (!map.isStyleLoaded())
         $("mapNote").textContent = "Map tiles loading or unavailable.";
     });
@@ -1035,11 +1060,24 @@ $("canopy").onchange = async (e) => {
   const id = ++canopyRevision,
     file = e.target.files[0];
   if (!file) return;
-  $("treeStatus").textContent = "Reading canopy…";
+  $("canopy").value = "";
+  $("treeProgress").textContent = $("treeStatus").textContent =
+    "Reading canopy…";
   try {
-    const raster = await loadCanopy(file);
+    const raster = await loadCanopy(
+      file,
+      map?.getCenter() ?? { lng: 123.855, lat: 9.64 },
+      (fraction) => {
+        if (id !== canopyRevision) throw Error("Cancelled");
+        $("treeStatus").textContent =
+          "Reading canopy " + Math.round(fraction * 100) + "%";
+        $("treeProgress").textContent = $("treeStatus").textContent;
+      },
+    );
     if (id !== canopyRevision) return;
     layers.canopy = raster;
+    refreshTrees();
+    $("treeProgress").textContent = "";
     $("treeStatus").textContent =
       raster.width +
       " × " +
@@ -1048,6 +1086,7 @@ $("canopy").onchange = async (e) => {
     layersChanged();
   } catch (error) {
     if (id !== canopyRevision) return;
+    $("treeProgress").textContent = error.message;
     $("treeStatus").textContent =
       error.message + (layers.canopy ? " · Previous canopy retained" : "");
   }
@@ -1058,8 +1097,61 @@ $("clearLayers").onclick = () => {
   canopyRevision++;
   delete layers.buildings;
   delete layers.canopy;
+  refreshTrees();
+  $("treeProgress").textContent = "";
   $("canopy").value = "";
   $("osmStatus").textContent = "Uses coverage radius. Sends area to Overpass.";
   $("treeStatus").textContent = "North-up EPSG:4326 or 3857";
   layersChanged();
+};
+
+function syncSurfaces() {
+  for (const id of ["elevation", "vegetation"]) {
+    setVisibility(id, $(id).checked);
+    if (map?.getLayer(id))
+      map.setPaintProperty(id, "raster-opacity", +$(id + "Alpha").value / 100);
+    $(id + "Value").textContent = "";
+  }
+}
+function refreshTrees() {
+  $("vegetation").checked = !!layers.canopy;
+  $("fitTrees").disabled = $("vegetation").disabled = !layers.canopy;
+  $("openTrees").textContent = layers.canopy
+    ? "Replace GeoTIFF"
+    : "Import canopy GeoTIFF";
+  if (!map?.getLayer("terrain-shade")) return;
+  if (map.getLayer("vegetation")) map.removeLayer("vegetation");
+  if (map.getSource("vegetation")) map.removeSource("vegetation");
+  installOverlays(map, layers.canopy);
+  syncSurfaces();
+}
+function inspectSurface({ lngLat }) {
+  if (!$("surfaceTools").open) return;
+  if ($("elevation").checked) {
+    const h = elevationAt(lngLat);
+    $("elevationValue").textContent = Number.isFinite(h) ? f(h) + " m" : "—";
+  }
+  if (layers.canopy && $("vegetation").checked) {
+    const h = canopyHeight({ lon: lngLat.lng, lat: lngLat.lat }, layers.canopy);
+    $("vegetationValue").textContent = h > 0 ? f(h) + " m" : "—";
+  }
+}
+for (const [id, ramp] of Object.entries(ramps)) {
+  const scale = $(id + "Scale");
+  scale.style.backgroundImage =
+    "linear-gradient(to right," +
+    ramp.map(([, r, g, b]) => "rgb(" + [r, g, b].join(",") + ")").join(",") +
+    ")";
+  for (const [h] of ramp) {
+    const label = document.createElement("span");
+    label.textContent = h + (h === ramp.at(-1)[0] ? "+ m" : "");
+    scale.append(label);
+  }
+  $(id).onchange = syncSurfaces;
+  $(id + "Alpha").oninput = syncSurfaces;
+}
+$("openTrees").onclick = () => $("canopy").click();
+$("fitTrees").onclick = () => {
+  if (layers.canopy && map)
+    map.fitBounds(canopyBounds(layers.canopy), { padding: 40, maxZoom: 19 });
 };
