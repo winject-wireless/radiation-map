@@ -53,7 +53,7 @@ Drag A or B, or press its location pin and click once to place it. Escape or Can
 
 Coverage is calculated where it matters for the link:
 
-- The finest grid fills an ellipse with the origin and the candidate in its foci. Radius is its semi-minor axis. The coarsest grid fills a circle around the center of the ellipse, 1.2 times as wide as its long axis. Zones between them grow in equal ratios. Candidate and origin at the same place give circles.
+- The finest grid fills an ellipse with the origin and the candidate in its foci. Radius is its semi-minor axis. The coarsest grid fills a circle around the center of the ellipse, 1.2 times as wide as its long axis. Zones between them grow in equal ratios. Candidate and origin at the same place give circles. A single level fills only the ellipse.
 - Set the finest grid, the coarsest grid and the number of levels. The cell sizes between the limits are chosen in equal ratios, rounded to whole multiples of the finest grid so that cells line up. The sizes used are shown below the fields. Levels that would get the same size are merged.
 - Results are kept while the origin stays in place. Moving the candidate, or changing the radius, the coarsest grid or the levels, adds the new area and calculates only cells that are new or get a finer grid. A result is never replaced by a coarser one.
 - Moving the origin, or changing the finest grid, heights, power, beams, frequency, the propagation settings or the obstacle layers, starts again, because every value would change.

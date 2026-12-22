@@ -411,12 +411,13 @@ function resetResult(msg) {
 // Antenna pointing angles in degrees, null when unknown.
 function showAngles(dir, azimuth, elevation) {
   const known = azimuth !== null,
+    rise = Math.round(elevation * 100) / 100 || 0, // never -0
     compass = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
   $("az" + dir).textContent = known
     ? f((Math.round(azimuth * 10) % 3600) / 10) + "° " + compass[Math.round(azimuth / 45) % 8]
     : "—";
   $("el" + dir).textContent = known
-    ? (elevation > 0 ? "+" : "") + f(elevation, 2) + "°"
+    ? (rise > 0 ? "+" : "") + f(rise, 2) + "°"
     : "—";
   $("azNeedle" + dir).setAttribute("transform", `rotate(${azimuth ?? 0})`);
   $("elNeedle" + dir).setAttribute("transform", `rotate(${-(elevation ?? 0)})`);
@@ -1162,15 +1163,19 @@ async function runCoverage() {
         fail(e.message);
       }
     };
-    worker.postMessage({
-      a,
-      b,
-      opts,
-      step: step(),
-      layers: obstacles.active ? layers : null,
-      tiles,
-      passes: passes.map((p) => p.positions),
-    });
+    const positions = passes.map((p) => p.positions);
+    worker.postMessage(
+      {
+        a,
+        b,
+        opts,
+        step: step(),
+        layers: obstacles.active ? layers : null,
+        tiles,
+        passes: positions,
+      },
+      positions.map((p) => p.buffer), // handed over, not copied
+    );
   } catch (e) {
     fail(e.message);
   }
