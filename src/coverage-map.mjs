@@ -68,9 +68,13 @@ export function coverageShape(origin, candidate, radius, scales) {
     zones,
     box,
     outer: box(last),
-    // Approximate number of cells for a finest grid in metres.
+    // Approximate number of cells for a finest grid in metres. Each zone counts only the
+    // area outside the next finer one.
     cells: (grid) =>
-      zones.reduce((sum, z) => sum + (Math.PI * z.a * z.b) / (grid * z.scale) ** 2, 0),
+      zones.reduce((sum, { a, b, scale }, i) => {
+        const finer = i ? zones[i - 1].a * zones[i - 1].b : 0;
+        return sum + (Math.PI * (a * b - finer)) / (grid * scale) ** 2;
+      }, 0),
     inside: (level, u, v) => reach(level, u, v) <= 1,
     // Map tiles touching the outer zone, those closest to the inner ellipse first, so a
     // tile limit costs the outer area before the link itself.
@@ -149,7 +153,8 @@ export class CoverageMap {
         if (!this.has(next, i, j, retry, finer)) return false;
     return true;
   }
-  // Cells of the shape whose quality can improve, the lowest level first as a preview.
+  // Cells of the shape whose quality can improve, the lowest level first. Cells that a
+  // finer level of the same shape will cover completely are left out.
   // retry also repeats cells that were calculated without all obstacle tiles.
   plan(shape, retry = false) {
     const passes = [],
@@ -158,25 +163,34 @@ export class CoverageMap {
     for (let level = last; level >= 0; level--) {
       const { scale } = shape.zones[level],
         size = this.cell * scale,
-        half = size / 2,
+        finer = shape.zones[level - 1]?.scale,
         { u0, u1, v0, v1 } = shape.box(level),
         cells = [],
         positions = [];
+      // True when the next finer level has every cell that touches this one. Zones are
+      // convex, so the centers of the four outermost cells decide for all of them.
+      const occluded = (x, y) => {
+        const first = (i) => Math.floor((i * scale) / finer) + 0.5,
+          last = (i) => Math.ceil(((i + 1) * scale) / finer) - 0.5,
+          inside = (i, j) =>
+            shape.inside(
+              level - 1,
+              this.u + i * this.cell * finer,
+              this.v + j * this.cell * finer,
+            );
+        return (
+          inside(first(x), first(y)) &&
+          inside(last(x), first(y)) &&
+          inside(first(x), last(y)) &&
+          inside(last(x), last(y))
+        );
+      };
       for (let y = Math.floor((v0 - this.v) / size); y <= (v1 - this.v) / size; y++)
         for (let x = Math.floor((u0 - this.u) / size); x <= (u1 - this.u) / size; x++) {
           const u = this.u + (x + 0.5) * size,
             v = this.v + (y + 0.5) * size;
           if (!shape.inside(level, u, v)) continue;
-          // A better pass follows for cells inside its zone. Only the quick preview overlaps.
-          if (
-            level > 0 &&
-            level < last &&
-            shape.inside(level - 1, u - half, v - half) &&
-            shape.inside(level - 1, u + half, v - half) &&
-            shape.inside(level - 1, u - half, v + half) &&
-            shape.inside(level - 1, u + half, v + half)
-          )
-            continue;
+          if (finer && occluded(x, y)) continue;
           if (this.has(scale, x, y, retry, known)) continue;
           cells.push(x, y);
           positions.push(u, v);
