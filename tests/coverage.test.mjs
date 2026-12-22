@@ -13,13 +13,12 @@ const a = {
   lon: 0,
   agl: 12,
   txPower: 30,
-  txGain: 4,
-  rxGain: 3,
+  gain: 4,
   lnaGain: 12,
   freq: 915,
   sensitivity: -120,
 };
-const b = { ...a, agl: 30, txPower: 17, txGain: 5, rxGain: 6, lnaGain: 0, freq: 2450, sensitivity: -90 };
+const b = { ...a, agl: 30, txPower: 17, gain: 5, lnaGain: 0, freq: 2450, sensitivity: -90 };
 const sample = (p) => (Math.abs(p.lon - 0.002) < 0.0005 ? 90 : 10);
 // Ground lookup by Web Mercator position, as the engine expects.
 const at = (fn) => (u, v) =>
@@ -137,7 +136,8 @@ test("AMSL, beam and surface heights agree between coverage and selected link", 
     ...a,
     reference: "AMSL",
     agl: 25,
-    beam: 60,
+    beamH: 60,
+    beamV: 30,
     azimuth: 70,
     tilt: 0,
   };
@@ -161,10 +161,32 @@ test("Half-power beam angle and omnidirectional default", () => {
   assert.ok(
     Math.abs(
       beamLoss(
-        { ...a, beam: 60, azimuth: 60, tilt: 0 },
+        { ...a, beamH: 60, beamV: 20, azimuth: 60, tilt: 0 },
         { lat: 0, lon: 1 },
         0,
       ) - 3,
     ) < 1e-8,
   );
+});
+test("Coverage turns a following antenna like the selected link", async () => {
+  const beams = { beamH: 20, beamV: 8, azimuth: 200, tilt: 40 },
+    peer = { both: true, at: null },
+    third = { both: true, at: { lat: 0.01, lon: 0.007, z: 400 } },
+    flat = () => 10;
+  for (const [trackA, trackB] of [
+    [peer, peer],
+    [third, peer],
+    [peer, third],
+    [{ ...third, both: false }, { ...peer, both: false }],
+    [null, null],
+  ]) {
+    const origin = { ...a, ...beams, track: trackA },
+      target = { ...b, ...beams, track: trackB, lat: 0.001, lon: 0.007 },
+      path = profilePoints(origin, target, 20).map((p) => ({ ...p, h: 10 })),
+      { ab, ba } = link(path, origin, target),
+      grid = await run({ a: origin, b: { ...target, lat: 5, lon: 5 } }, flat);
+    assert.equal(ab.pattern < 1e-9, trackA === peer && trackB === peer);
+    assert.ok(Math.abs(grid.outgoing[1] - ab.rx) < 0.0001);
+    assert.ok(Math.abs(grid.incoming[1] - ba.rx) < 0.0001);
+  }
 });
