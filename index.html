@@ -10,7 +10,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=overlay-1" />
+    <link rel="stylesheet" href="./style.css?v=review-1" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -19,7 +19,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=overlay-1"></script>
+    <script type="module" src="./src/app.mjs?v=review-1"></script>
   </head>
   <body>
     <header>
@@ -236,8 +236,8 @@
               Terrain profile −
             </button>
             <div class="profile-key">
-              <span>● Terrain</span><span id="obstacleKey" hidden>🟧 Roof · 🟩 Canopy</span><span>— Line of sight</span
-              ><span>– Fresnel 60%</span>
+              <span class="key-terrain">● Terrain</span><span id="obstacleKey" hidden>🟧 Roof · 🟩 Canopy</span><span class="key-los">— Line of sight</span
+              ><span class="key-fresnel">– Fresnel 60%</span>
             </div>
           </div>
           <canvas

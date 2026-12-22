@@ -57,7 +57,7 @@ test("Missing terrain remains transparent", async () => {
   assert.ok(r.invalid > 0 && Number.isNaN(r.values[48]));
 });
 
-import { buildings, obstruction } from "../src/obstacles.mjs";
+import { buildings, obstruction, partialLayers } from "../src/obstacles.mjs";
 import { beamLoss } from "../src/rf.mjs";
 
 const roof = buildings([
@@ -128,4 +128,18 @@ test("Half-power beam angle and omnidirectional default", () => {
       ) - 3,
     ) < 1e-8,
   );
+});
+test("Layers that do not reach the whole path or area are reported", () => {
+  const inside = [
+      { lat: 0, lon: 0.001 },
+      { lat: 0.005, lon: 0.009 },
+    ],
+    outside = [inside[0], { lat: 0, lon: 0.02 }];
+  const layers = {
+    buildings: buildings([], { w: 0, east: 0.01, s: -0.01, n: 0.01 }),
+    canopy,
+  };
+  assert.deepEqual(partialLayers(inside, layers), []);
+  assert.deepEqual(partialLayers(outside, layers), ["buildings", "canopy"]);
+  assert.deepEqual(partialLayers(outside, {}), []);
 });

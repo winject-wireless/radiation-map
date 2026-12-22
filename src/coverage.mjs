@@ -7,7 +7,7 @@ import {
   C,
   knifeLoss,
 } from "./rf.mjs?v=stations-2";
-import { obstruction } from "./obstacles.mjs?v=stations-2";
+import { obstruction } from "./obstacles.mjs?v=review-1";
 
 // Each invocation reduces a terrain profile to its worst normalized obstruction.
 // Frequencies and EIRP budgets stay in the shared CPU model.

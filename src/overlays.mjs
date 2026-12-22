@@ -1,5 +1,5 @@
-import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs";
-import { canopyHeight } from "./obstacles.mjs?v=overlay-1";
+import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=review-1";
+import { canopyHeight } from "./obstacles.mjs?v=review-1";
 
 export const ramps = {
   elevation: [

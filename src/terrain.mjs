@@ -1,5 +1,6 @@
-import {rad,clamp} from './rf.mjs';
-const Z=12,N=2**Z,T=512,MAX=48;
+import {rad,clamp} from './rf.mjs?v=stations-2';
+// MAX bounds the shared cache. JOB_MAX bounds one job, about 1 MB per tile.
+const Z=12,N=2**Z,T=512,MAX=48,JOB_MAX=128;
 export const TILE_ENDPOINT='https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
 export function tilePosition(p){let lon=((p.lon+540)%360)-180,lat=clamp(p.lat,-85.05112878,85.05112878);let x=(lon+180)/360*N,y=(1-Math.asinh(Math.tan(rad(lat)))/Math.PI)/2*N;return {x,y}}
 export function decodeElevation(r,g,b){return 256*r+g+b/256-32768}
@@ -20,7 +21,14 @@ export class Terrain{
    this.tiles.set(key,dem);while(this.tiles.size>MAX)this.tiles.delete(this.tiles.keys().next().value);return dem;
   }catch{return null}finally{this.pending.delete(key)}})();this.pending.set(key,p);return p
  }
- async prepare(points){const needed=new Map();for(const p of points){let {x,y}=tilePosition(p);let ix=Math.floor(x),iy=Math.floor(y);needed.set(ix+'/'+iy,[ix,iy])} if(needed.size>MAX)throw new Error('Terrain area exceeds cache limit');const entries=[...needed.values()];for(let i=0;i<entries.length;i+=6)await Promise.all(entries.slice(i,i+6).map(([x,y])=>this.load(x,y)))}
- sample(p){const {x,y}=tilePosition(p),ix=Math.floor(x),iy=Math.floor(y),data=this.tiles.get(ix+'/'+iy);if(!data)return NaN;const px=clamp(Math.floor((x-ix)*T),0,T-1),py=clamp(Math.floor((y-iy)*T),0,T-1);return data[py*T+px]}
- async prepareBox(w,s,e,n){let a=tilePosition({lat:n,lon:w}),b=tilePosition({lat:s,lon:e});if(b.x<a.x)throw Error('Antimeridian coverage not supported in this preview');let pts=[];for(let x=Math.floor(a.x);x<=Math.floor(b.x);x++)for(let y=Math.floor(a.y);y<=Math.floor(b.y);y++)pts.push([x,y]);if(pts.length>MAX)throw Error('Coverage terrain cache limit exceeded');for(let i=0;i<pts.length;i+=6)await Promise.all(pts.slice(i,i+6).map(([x,y])=>this.load(x,y)))}
+ // Returns the loaded tiles. Pass them to sample(): the shared cache may evict them for another job.
+ async collect(entries){
+  if(entries.length>JOB_MAX)throw Error('Area needs '+entries.length+' terrain tiles (limit '+JOB_MAX+'). Reduce the radius.');
+  const tiles=new Map();
+  for(let i=0;i<entries.length;i+=6)await Promise.all(entries.slice(i,i+6).map(async([x,y])=>{const data=await this.load(x,y);if(data)tiles.set(x+'/'+y,data)}));
+  return tiles;
+ }
+ async prepare(points){const needed=new Map();for(const p of points){let {x,y}=tilePosition(p);let ix=Math.floor(x),iy=Math.floor(y);needed.set(ix+'/'+iy,[ix,iy])}return this.collect([...needed.values()])}
+ sample(p,tiles=this.tiles){const {x,y}=tilePosition(p),ix=Math.floor(x),iy=Math.floor(y),data=tiles.get(ix+'/'+iy);if(!data)return NaN;const px=clamp(Math.floor((x-ix)*T),0,T-1),py=clamp(Math.floor((y-iy)*T),0,T-1);return data[py*T+px]}
+ async prepareBox(w,s,e,n){let a=tilePosition({lat:n,lon:w}),b=tilePosition({lat:s,lon:e});if(b.x<a.x)throw Error('Antimeridian coverage not supported in this preview');let pts=[];for(let x=Math.floor(a.x);x<=Math.floor(b.x);x++)for(let y=Math.floor(a.y);y<=Math.floor(b.y);y++)pts.push([x,y]);return this.collect(pts)}
 }

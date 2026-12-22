@@ -1,5 +1,5 @@
 // Index small OSM footprints in ~110 m latitude bins, independent of map zoom.
-export function buildings(elements) {
+export function buildings(elements, bounds) {
   const bins = new Map();
   let count = 0;
   for (const { geometry: ring, tags = {} } of elements) {
@@ -23,7 +23,7 @@ export function buildings(elements) {
         bins.get(key).push(item);
       }
   }
-  return { bins, count };
+  return { bins, count, bounds };
 }
 function inside({ lon, lat }, ring) {
   let hit = false;
@@ -38,16 +38,43 @@ function inside({ lon, lat }, ring) {
   }
   return hit;
 }
-export function canopyHeight(p, r) {
+// Raster index of a point, or -1 outside the imported window.
+function canopyCell(p, r) {
   const x = r.mercator ? (p.lon * 20037508.342789244) / 180 : p.lon;
   const y = r.mercator
     ? 6378137 * Math.asinh(Math.tan((p.lat * Math.PI) / 180))
     : p.lat;
   const col = Math.floor(((x - r.west) * r.width) / (r.east - r.west));
   const row = Math.floor(((r.north - y) * r.height) / (r.north - r.south));
-  if (col < 0 || row < 0 || col >= r.width || row >= r.height) return 0;
-  const h = r.data[row * r.width + col];
+  if (col < 0 || row < 0 || col >= r.width || row >= r.height) return -1;
+  return row * r.width + col;
+}
+export function canopyHeight(p, r) {
+  const cell = canopyCell(p, r);
+  if (cell < 0) return 0;
+  const h = r.data[cell];
   return h !== r.nodata && h > 0 && h < 150 ? h : 0;
+}
+// Obstacle layers that do not reach every given point. Layer extents are boxes,
+// so link endpoints or opposite area corners are enough to test the whole shape.
+export function partialLayers(points, layers) {
+  const partial = [];
+  const box = layers.buildings?.bounds,
+    slack = 1e-9;
+  if (
+    box &&
+    points.some(
+      (p) =>
+        p.lon < box.w - slack ||
+        p.lon > box.east + slack ||
+        p.lat < box.s - slack ||
+        p.lat > box.n + slack,
+    )
+  )
+    partial.push("buildings");
+  if (layers.canopy && points.some((p) => canopyCell(p, layers.canopy) < 0))
+    partial.push("canopy");
+  return partial;
 }
 export function obstruction(p, layers) {
   let roof = 0;
