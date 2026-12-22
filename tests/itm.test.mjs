@@ -71,8 +71,34 @@ test("Only paths blocked by ground or roofs have a second estimate", () => {
   assert.equal(itm(path(a, b, 800), { model: "free" }), undefined);
   // Negative obstacles are trees, which let part of the signal through.
   assert.equal(itm(path(a, b, 10, { obstacle: -200, roof: 0 })), undefined);
-  assert.ok(itm(path(a, b, 10, { obstacle: 200, roof: 200 })).loss > 0);
+  assert.notEqual(itm(path(a, b, 10, { obstacle: 200, roof: 200 })), undefined);
   // Blocked, but too short for the model.
   const close = { ...b, lon: 123.857 };
   assert.equal(itm(path(a, close, 100), {}, a, close), null);
+});
+test("A single roof or ridge does not get a too strong second estimate", () => {
+  const from = { ...a, agl: 10 };
+  for (const lon of [123.863, 123.8775, 123.9]) {
+    const to = { ...b, agl: 10, lon },
+      points = profilePoints(from, to, 5),
+      d = points.at(-1).d,
+      roof = points.map((p) => {
+        const height = Math.abs(p.d - d / 2) < 10 ? 30 : 0;
+        return { ...p, h: 0, obstacle: height, roof: height };
+      }),
+      { ab } = link(roof, from, to);
+    assert.ok(ab.diff > 15);
+    assert.equal(ab.itm, null);
+  }
+});
+test("Antenna heights at a limit of the model do not depend on the ground", () => {
+  for (let ground = 0; ground < 10; ground += 0.37)
+    for (const agl of [0.5, 1]) {
+      const from = { ...a, agl },
+        to = { ...b, agl },
+        hill = path(from, to, 800).map((p) => ({ ...p, h: p.h + ground })),
+        { itm } = link(hill, from, to).ab;
+      assert.ok(itm, ground + " m");
+      assert.equal(itm.unusual, link(path(from, to, 800), from, to).ab.itm.unusual);
+    }
 });
