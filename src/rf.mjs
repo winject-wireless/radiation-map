@@ -72,7 +72,8 @@ export function elevation(rise, d, k) {
 }
 // Direction of the antenna peak of station s, antenna altitude z in metres, as { azimuth, tilt }
 // in degrees. s.track turns the antenna towards a followed station: `at` is its antenna
-// { lat, lon, z }. `both` includes elevation, otherwise the tilt of the station is kept. Two stations at one place have no direction.
+// { lat, lon, z }. `both` includes elevation, otherwise the tilt of the station is kept. Two
+// stations at one place have no direction.
 export function aim(s, z, k) {
   const { azimuth, tilt, track } = s;
   if (!track) return { azimuth, tilt };

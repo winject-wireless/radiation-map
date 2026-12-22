@@ -470,8 +470,8 @@ function stopJob() {
   $("progress").hidden = true;
 }
 function refreshCoverage(dragging = false) {
-  // Only moving a candidate that is not followed keeps earlier results. Outdated ones also go when automatic
-  // updates are off, after Cancel.
+  // Only moving a candidate that is not followed keeps earlier results. Outdated ones also
+  // go when automatic updates are off, after Cancel.
   if (coverageMap && coverageMap.key !== coverageKey()) {
     removeRaster();
     if (!auto) $("mapNote").textContent = HINT;
