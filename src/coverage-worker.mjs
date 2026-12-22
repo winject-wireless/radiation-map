@@ -1,5 +1,5 @@
-import { terrainSampler } from "./terrain.mjs?v=long-coverage";
-import { calculate, accelerator } from "./coverage.mjs?v=long-coverage";
+import { terrainSampler } from "./terrain.mjs?v=wide-radius";
+import { calculate, accelerator } from "./coverage.mjs?v=wide-radius";
 // data.passes lists the positions of each quality level, coarse first.
 self.onmessage = async ({ data }) => {
   try {
