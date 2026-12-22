@@ -4,10 +4,10 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#121820"><title>Radiation Map</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=hd-20261222-1">
 <script defer src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <script defer src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"></script>
-<script type="module" src="./src/app.mjs?v=ccccb0983584"></script>
+<script type="module" src="./src/app.mjs?v=hd-20261222-1"></script>
 </head>
 <body>
 <header><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 20 9 38h22Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="20" cy="17" r="3" fill="currentColor"/><path d="M13 10a10 10 0 0 0 0 14M27 10a10 10 0 0 1 0 14M7 4a19 19 0 0 0 0 26M33 4a19 19 0 0 1 0 26" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span>Radiation Map<small>RF propagation</small></span></div><span class="spacer"></span><a href="https://winject-wireless.github.io/radiators/csxcad/" target="_blank" rel="noopener">Radiators ↗</a><a href="https://github.com/winject-wireless/radiation-map" target="_blank" rel="noopener">GitHub ↗</a><span class="version">Preview</span></header>
@@ -21,7 +21,7 @@
 <div class="workspace">
   <div class="map-panel">
     <div id="map" aria-label="Interactive radio stations map"><div id="mapFallback">Loading map…</div></div>
-    <div class="map-tools"><label>Map<select id="basemap"><option value="liberty">Street</option><option value="positron">Light</option><option value="dark">Dark</option><option value="satellite">Satellite</option></select></label><label class="check"><input id="shade" type="checkbox" checked> Terrain shade</label><label class="check"><input id="contours" type="checkbox" checked> Contours</label><label class="check"><input id="terrain3d" type="checkbox"> 3D</label><label class="check"><input id="coverageVisible" type="checkbox" checked> Coverage</label></div>
+    <div class="map-tools"><label>Map<select id="basemap"><option value="liberty">Street</option><option value="positron">Light</option><option value="dark">Dark</option><option value="satellite">Mapterhorn (10 m)</option><option value="esri">Esri Satellite HD</option></select></label><label class="check"><input id="shade" type="checkbox" checked> Terrain shade</label><label class="check"><input id="contours" type="checkbox" checked> Contours</label><label class="check"><input id="terrain3d" type="checkbox"> 3D</label><label class="check"><input id="coverageVisible" type="checkbox" checked> Coverage</label></div>
     <div class="map-note" id="mapNote">Drag either radio on the map.</div>
     <div id="legend" class="legend" hidden><span id="legendTitle">Minimum margin</span><div class="gradient"></div><div class="legend-scale"><span id="legendMin">−20 dB</span><span id="legendMax">30 dB</span></div></div>
   </div>
@@ -38,5 +38,6 @@
   </div>
 </div>
 </main>
+<dialog id="esriDialog" class="credential-dialog"><form id="esriForm"><h2>Esri Satellite HD</h2><p>Use your own ArcGIS Location Platform key with Basemaps access. Requests count toward your account's usage limits; charges can apply.</p><label>ArcGIS API key<input id="esriKey" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste a restricted API key"></label><p class="hint">The key is sent to ArcGIS only and is not saved by Radiation Map. <a href="https://developers.arcgis.com/maplibre-gl-js/access-tokens/create-an-api-key/" target="_blank" rel="noopener">Create a key</a> · <a href="https://developers.arcgis.com/pricing/" target="_blank" rel="noopener">Pricing</a></p><div class="buttons"><button type="button" id="esriCancel">Cancel</button><button class="primary" type="submit">Use Esri imagery</button></div></form></dialog>
 <footer><span id="systemStatus" role="status">Initializing</span><span id="zoomStatus">Zoom —</span><span>Map: OpenFreeMap / OpenStreetMap · Elevation / imagery: <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn sources</a></span></footer>
 </body></html>
