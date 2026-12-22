@@ -1,0 +1,74 @@
+// Inputs kept in the browser, so a reload continues where the user left. A tab reads its
+// own copy first. A new tab starts from the copy of the tab that was used last.
+const KEY = "radiation-map-inputs",
+  VERSION = 1;
+export const stores = (names = ["sessionStorage", "localStorage"]) =>
+  names.flatMap((name) => {
+    try {
+      return globalThis[name] ? [globalThis[name]] : [];
+    } catch {
+      return []; // blocked by the browser
+    }
+  });
+export function readWorkspace(from = stores()) {
+  for (const store of from)
+    try {
+      const saved = JSON.parse(store.getItem(KEY));
+      if (saved?.version === VERSION) return saved;
+    } catch {
+      // Unreadable copy, try the next one.
+    }
+  return {};
+}
+export function writeWorkspace(state, to = stores()) {
+  const text = JSON.stringify({ ...state, version: VERSION });
+  for (const store of to)
+    try {
+      store.setItem(KEY, text);
+    } catch {
+      // Full or blocked. The app works without it.
+    }
+}
+export function clearWorkspace(from = stores()) {
+  for (const store of from)
+    try {
+      store.removeItem(KEY);
+    } catch {
+      // Nothing was stored.
+    }
+}
+// Saved stations with every value checked. limits lists [key, min, max]. A missing or
+// invalid value takes the default of that station. A and B always exist.
+export function cleanStations(saved, defaults, limits) {
+  if (!Array.isArray(saved) || saved.length < defaults.length) return defaults;
+  const names = new Set(),
+    stations = [];
+  saved.forEach((s, i) => {
+    const station = { ...defaults[Math.min(i, defaults.length - 1)] };
+    if (i >= defaults.length) {
+      if (!/^([A-Z]|S\d{1,6})$/.test(s?.name)) return;
+      station.name = s.name;
+    }
+    if (names.has(station.name)) return;
+    names.add(station.name);
+    station.reference = s?.reference === "AMSL" ? "AMSL" : "AGL";
+    for (const [key, min, max] of limits)
+      if (Number.isFinite(s?.[key]))
+        station[key] = Math.max(
+          key === "agl" && station.reference === "AMSL" ? -500 : min,
+          Math.min(max, s[key]),
+        );
+    stations.push(station);
+  });
+  return stations;
+}
+// Map position in MapLibre options, or the default for anything incomplete.
+export function cleanView(saved, fallback) {
+  const { center, zoom, bearing, pitch } = saved ?? {},
+    [lon, lat] = Array.isArray(center) ? center : [];
+  return [lon, lat, zoom, bearing, pitch].every(Number.isFinite) &&
+    Math.abs(lon) <= 180 &&
+    Math.abs(lat) <= 85.06
+    ? { center: [lon, lat], zoom, bearing, pitch }
+    : fallback;
+}
