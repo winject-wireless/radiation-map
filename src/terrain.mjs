@@ -2,7 +2,25 @@ import {rad,clamp} from './rf.mjs?v=stations-2';
 // MAX bounds the shared cache. JOB_MAX bounds one job, about 1 MB per tile.
 const Z=12,N=2**Z,T=512,MAX=48,JOB_MAX=128;
 export const TILE_ENDPOINT='https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
-export function tilePosition(p){let lon=((p.lon+540)%360)-180,lat=clamp(p.lat,-85.05112878,85.05112878);let x=(lon+180)/360*N,y=(1-Math.asinh(Math.tan(rad(lat)))/Math.PI)/2*N;return {x,y}}
+// Web Mercator position in 0..1 from the north-west corner. Samplers take u, v so that
+// walking along a path needs no trigonometry per step.
+export function mercator(p){
+ const lat=clamp(p.lat,-85.05112878,85.05112878);
+ return {u:((p.lon+540)%360)/360,v:(1-Math.asinh(Math.tan(rad(lat)))/Math.PI)/2};
+}
+export function tilePosition(p,z=Z){const {u,v}=mercator(p),n=2**z;return {x:u*n,y:v*n}}
+// Finds the tile holding u, v. Remembers the last one, which makes walking along a path cheap.
+export function tileFinder(tiles,z){
+ const n=2**z;let lastX=-1,lastY=-1,tile;
+ return (u,v,use,missing)=>{
+  const x=u*n,y=v*n,ix=Math.floor(x),iy=Math.floor(y);
+  if(ix!==lastX||iy!==lastY){lastX=ix;lastY=iy;tile=tiles.get(ix+'/'+iy)}
+  return tile?use(tile,x-ix,y-iy):missing;
+ };
+}
+const elevation=(dem,x,y)=>dem[Math.floor(y*T)*T+Math.floor(x*T)];
+// Returns (u, v) => elevation from loaded tiles, or NaN.
+export function terrainSampler(tiles){const find=tileFinder(tiles,Z);return (u,v)=>find(u,v,elevation,NaN)}
 export function decodeElevation(r,g,b){return 256*r+g+b/256-32768}
 export class Terrain{
  constructor(){this.tiles=new Map();this.pending=new Map()}
@@ -21,7 +39,7 @@ export class Terrain{
    this.tiles.set(key,dem);while(this.tiles.size>MAX)this.tiles.delete(this.tiles.keys().next().value);return dem;
   }catch{return null}finally{this.pending.delete(key)}})();this.pending.set(key,p);return p
  }
- // Returns the loaded tiles. Pass them to sample(): the shared cache may evict them for another job.
+ // Returns the loaded tiles. Pass them to terrainSampler(): the shared cache may evict them for another job.
  async collect(entries){
   if(entries.length>JOB_MAX)throw Error('Area needs '+entries.length+' terrain tiles (limit '+JOB_MAX+'). Reduce the radius.');
   const tiles=new Map();
@@ -29,6 +47,5 @@ export class Terrain{
   return tiles;
  }
  async prepare(points){const needed=new Map();for(const p of points){let {x,y}=tilePosition(p);let ix=Math.floor(x),iy=Math.floor(y);needed.set(ix+'/'+iy,[ix,iy])}return this.collect([...needed.values()])}
- sample(p,tiles=this.tiles){const {x,y}=tilePosition(p),ix=Math.floor(x),iy=Math.floor(y),data=tiles.get(ix+'/'+iy);if(!data)return NaN;const px=clamp(Math.floor((x-ix)*T),0,T-1),py=clamp(Math.floor((y-iy)*T),0,T-1);return data[py*T+px]}
  async prepareBox(w,s,e,n){let a=tilePosition({lat:n,lon:w}),b=tilePosition({lat:s,lon:e});if(b.x<a.x)throw Error('Antimeridian coverage not supported in this preview');let pts=[];for(let x=Math.floor(a.x);x<=Math.floor(b.x);x++)for(let y=Math.floor(a.y);y<=Math.floor(b.y);y++)pts.push([x,y]);return this.collect(pts)}
 }

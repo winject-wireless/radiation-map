@@ -7,13 +7,11 @@ import {
   canopyBounds,
 } from "./overlays.mjs?v=review-1";
 import {
-  buildings,
+  Obstacles,
   loadCanopy,
-  canopyHeight,
-  obstruction,
-  partialLayers,
+  obstructionSampler,
 } from "./obstacles.mjs?v=review-1";
-const layers = {};
+const obstacles = new Obstacles();
 import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=review-1";
 import {
   R,
@@ -24,7 +22,7 @@ import {
   link,
   clamp,
 } from "./rf.mjs?v=stations-2";
-import { Terrain, TILE_ENDPOINT } from "./terrain.mjs?v=review-1";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=review-1";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -95,37 +93,62 @@ function updateDirections() {
   $("dirAB").textContent = a + " → " + b + " · RX at " + b;
   $("dirBA").textContent = b + " → " + a + " · RX at " + a;
 }
-// Exact link with each station's own height, power and beam. Null when unavailable.
+// Exact link with each station's own height, power and beam. result is null when
+// unavailable. Obstacles use the tiles loaded so far: missing ones are requested,
+// then every link is calculated again.
 async function pointLink(i, j) {
   const a = { ...stations[i], freq: frequency() },
     b = { ...stations[j], freq: frequency() },
     opts = options(),
     d = distance(a, b);
-  if (d < 1 || d > 120000) return null;
+  if (d < 1 || d > 120000) return { result: null };
   const p = profilePoints(a, b, step());
-  const tiles = await terrain.prepare(p);
+  const ground = terrainSampler(await terrain.prepare(p));
+  const { layers, wanted, failed } = obstacles.path(p);
+  const obstacle = obstructionSampler(layers);
   for (const x of p) {
-    x.h = terrain.sample(x, tiles);
-    x.obstacle = obstruction(x, layers);
+    const { u, v } = mercator(x);
+    x.h = ground(u, v);
+    x.obstacle = obstacle(u, v);
   }
-  return link(p, a, b, opts);
+  requestTiles(wanted);
+  return { result: link(p, a, b, opts), loading: wanted.length > 0, failed };
 }
+let queued = new Map(),
+  queueTimer;
+// Wait for a pause, so dragging does not request tiles along the way.
+function requestTiles(wanted) {
+  if (!wanted.length) return;
+  for (const tile of wanted) queued.set(tile.key, tile);
+  $("obstacleStatus").textContent = "Loading buildings and canopy…";
+  clearTimeout(queueTimer);
+  queueTimer = setTimeout(async () => {
+    const batch = [...queued.values()];
+    queued = new Map();
+    await obstacles.load(batch);
+    schedule(false);
+  }, 300);
+}
+// RSSI at every station, straight from the origin. Independent of the coverage grid
+// and its candidate settings.
 let readingRevision = 0;
 async function updateReadings() {
   const id = ++readingRevision,
-    origin = +$("origin").value,
-    candidate = +$("candidate").value;
+    origin = +$("origin").value;
   for (let i = 0; i < stations.length; i++) {
-    let reading = "";
-    if (rawCoverage) {
-      const from = i === origin ? candidate : origin;
-      const result = await pointLink(from, i).catch(() => null);
+    let reading = "origin";
+    if (i !== origin) {
+      const { result, loading, failed } = await pointLink(origin, i).catch(
+        () => ({ result: null }),
+      );
       if (id !== readingRevision) return;
       reading =
         "← " +
-        pointName(from) +
+        pointName(origin) +
         " " +
-        (result ? f(result.ab.rx) + " dBm" : "no data");
+        (result
+          ? f(result.ab.rx) + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
+          : "no data");
     }
     $("reading" + i).textContent = reading;
     const badge = markers[i]?.getElement().querySelector("small");
@@ -269,7 +292,7 @@ function options() {
   };
 }
 function step() {
-  return layers.buildings || layers.canopy
+  return obstacles.active
     ? 5
     : clamp(Number($("step").value) || 30, 10, 300);
 }
@@ -332,7 +355,7 @@ async function recompute() {
     return;
   }
   try {
-    const result = await pointLink(...pair());
+    const { result, loading, failed } = await pointLink(...pair());
     if (id !== revision) return;
     if (!result) {
       resetResult("Missing elevation or station below terrain");
@@ -341,10 +364,15 @@ async function recompute() {
     lastResult = result;
     renderResult(result);
     updateLine();
-    const partial = partialLayers(ends, layers);
-    if (partial.length)
-      $("linkStatus").textContent =
-        "⚠ Path leaves loaded " + partial.join(" and ") + " · not measured";
+    if (loading) $("linkStatus").textContent = "Loading buildings and canopy…";
+    else {
+      if (failed.length)
+        $("linkStatus").textContent =
+          "⚠ Missing " + failed.join(" and ") + " on part of the path";
+      $("obstacleStatus").textContent = failed.length
+        ? "⚠ Some " + failed.join(" and ") + " data is unavailable."
+        : "Loads automatically around links and coverage.";
+    }
     $("systemStatus").textContent =
       "Terrain z12 · " + result.g.points.length + " samples · link CPU";
   } catch (e) {
@@ -567,7 +595,7 @@ function installLayers() {
         layer?.id,
       );
     }
-    installOverlays(map, layers.canopy);
+    installOverlays(map, obstacles.canopy);
     if (contourSource && !map.getSource("contour-dem")) {
       map.addSource("contour-dem", {
         type: "vector",
@@ -716,7 +744,7 @@ function initMap() {
         "Contour renderer unavailable; map and RF calculations still work.";
     }
     $("basemap").value = activeBasemap;
-    registerOverlays(maplibregl, layers);
+    registerOverlays(maplibregl, obstacles);
     maplibregl.addProtocol("esri-world", (request, abort) =>
       worldImageryTile(request, abort),
     );
@@ -825,7 +853,6 @@ function palette(value, min, max, invert = false) {
 let rawCoverage = null;
 function removeRaster() {
   rawCoverage = null;
-  updateReadings();
   coverage = null;
   $("legend").hidden = true;
   if (map?.getLayer("coverage-raster")) map.removeLayer("coverage-raster");
@@ -946,6 +973,16 @@ async function runCoverage() {
       bounds.n,
     );
     if (id !== job) return;
+    const { wanted } = obstacles.area(bounds);
+    if (wanted.length)
+      await obstacles.load(wanted, (done) => {
+        if (id !== job) return;
+        $("progress").value = done;
+        $("mapNote").textContent =
+          "Loading buildings and canopy · " + Math.round(done * 100) + "%";
+      });
+    if (id !== job) return;
+    const { layers, failed } = obstacles.area(bounds);
     worker = new Worker(
       new URL("./coverage-worker.mjs?v=review-1", import.meta.url),
       {
@@ -973,15 +1010,7 @@ async function runCoverage() {
           metric,
           limits,
         };
-        updateReadings();
         renderCoverage();
-        const partial = partialLayers(
-          [
-            { lon: bounds.w, lat: bounds.s },
-            { lon: bounds.east, lat: bounds.n },
-          ],
-          layers,
-        );
         $("mapNote").textContent =
           engine +
           " · " +
@@ -991,8 +1020,8 @@ async function runCoverage() {
           " m · " +
           invalid +
           " unavailable" +
-          (partial.length
-            ? " · ⚠ " + partial.join(" and ") + " cover only part of this area"
+          (failed.length
+            ? " · ⚠ " + failed.join(" and ") + " missing in part of this area"
             : "");
         stopJob();
       } catch (e) {
@@ -1008,7 +1037,7 @@ async function runCoverage() {
       num,
       bounds,
       step: step(),
-      layers: layers.buildings || layers.canopy ? layers : null,
+      layers: obstacles.active ? layers : null,
       tiles,
     });
   } catch (e) {
@@ -1039,7 +1068,8 @@ for (const [a, b] of [
 ]) {
   $(a).onchange = () => {
     syncPair(a, b);
-    if (a === "origin" || a === "candidate") refreshCoverage();
+    if (a === "origin") schedule();
+    else if (a === "candidate") refreshCoverage();
     else {
       updateDirections();
       resetResult("Updating link…");
@@ -1100,68 +1130,24 @@ window.addEventListener("load", initMap, { once: true });
 if (document.readyState === "complete") initMap();
 recompute();
 
-let osmRequest,
-  canopyRevision = 0,
-  previousStep;
-function layersChanged() {
+let canopyRevision = 0,
+  previousStep = $("step").value;
+function obstaclesChanged() {
   if (!$("step").disabled) previousStep = $("step").value;
-  $("step").disabled = !!(layers.buildings || layers.canopy);
-  $("step").value = $("step").disabled ? 5 : previousStep;
-  $("obstacleKey").hidden = !layers.buildings && !layers.canopy;
+  $("step").disabled = obstacles.active;
+  $("step").value = obstacles.active ? 5 : previousStep;
+  $("obstacleKey").hidden = !obstacles.active;
   schedule();
 }
-$("loadOSM").onclick = async () => {
-  const origin = { ...stations[+$("origin").value] };
-  const radius = clamp(+$("radius").value || 3, 0.25, 12);
-  const dy = (((radius * 1000) / R) * 180) / Math.PI,
-    dx = dy / Math.cos(rad(origin.lat));
-  const box = [
-    origin.lat - dy,
-    origin.lon - dx,
-    origin.lat + dy,
-    origin.lon + dx,
-  ];
-  osmRequest?.abort();
-  const controller = (osmRequest = new AbortController());
-  $("osmStatus").textContent = "Loading buildings…";
-  try {
-    const response = await fetch("https://overpass-api.de/api/interpreter", {
-      method: "POST",
-      body: new URLSearchParams({
-        data:
-          '[out:json][timeout:25];way["building"](' +
-          box.join(",") +
-          ");out geom;",
-      }),
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]),
-    });
-    if (!response.ok) throw Error("Overpass HTTP " + response.status);
-    const json = await response.json();
-    if (controller !== osmRequest) return;
-    if (json.remark || !Array.isArray(json.elements))
-      throw Error("Incomplete data. Try a smaller radius.");
-    layers.buildings = buildings(json.elements, {
-      s: box[0],
-      w: box[1],
-      n: box[2],
-      east: box[3],
-    });
-    $("osmStatus").textContent =
-      layers.buildings.count +
-      " buildings · " +
-      radius +
-      " km around " +
-      origin.lat.toFixed(4) +
-      ", " +
-      origin.lon.toFixed(4) +
-      ". Reload after moving.";
-    layersChanged();
-  } catch (e) {
-    if (controller === osmRequest)
-      $("osmStatus").textContent =
-        e.message + (layers.buildings ? " · Previous area retained" : "");
-  }
-};
+for (const [id, name] of [
+  ["useBuildings", "buildings"],
+  ["useTrees", "trees"],
+])
+  $(id).onchange = () => {
+    obstacles.use[name] = $(id).checked;
+    obstaclesChanged();
+  };
+obstaclesChanged();
 $("canopy").onchange = async (e) => {
   const id = ++canopyRevision,
     file = e.target.files[0];
@@ -1181,34 +1167,29 @@ $("canopy").onchange = async (e) => {
       },
     );
     if (id !== canopyRevision) return;
-    layers.canopy = raster;
+    obstacles.canopy = raster;
     refreshTrees();
     $("treeProgress").textContent = "";
     $("treeStatus").textContent =
       raster.width +
       " × " +
       raster.height +
-      " · outside this window treated as terrain only";
-    layersChanged();
+      " · Meta v2 tiles are used outside this window";
+    obstaclesChanged();
   } catch (error) {
     if (id !== canopyRevision) return;
     $("treeProgress").textContent = error.message;
     $("treeStatus").textContent =
-      error.message + (layers.canopy ? " · Previous canopy retained" : "");
+      error.message + (obstacles.canopy ? " · Previous canopy retained" : "");
   }
 };
-$("clearLayers").onclick = () => {
-  osmRequest?.abort();
-  osmRequest = null;
+$("clearCanopy").onclick = () => {
   canopyRevision++;
-  delete layers.buildings;
-  delete layers.canopy;
+  obstacles.canopy = null;
   refreshTrees();
   $("treeProgress").textContent = "";
-  $("canopy").value = "";
-  $("osmStatus").textContent = "Uses coverage radius. Sends area to Overpass.";
-  $("treeStatus").textContent = "North-up EPSG:4326 or 3857";
-  layersChanged();
+  $("treeStatus").textContent = "Optional. North-up EPSG:4326 or 3857";
+  obstaclesChanged();
 };
 
 function syncSurfaces() {
@@ -1220,15 +1201,15 @@ function syncSurfaces() {
   }
 }
 function refreshTrees() {
-  $("vegetation").checked = !!layers.canopy;
-  $("fitTrees").disabled = $("vegetation").disabled = !layers.canopy;
-  $("openTrees").textContent = layers.canopy
+  if (obstacles.canopy) $("vegetation").checked = true;
+  $("fitTrees").disabled = $("clearCanopy").disabled = !obstacles.canopy;
+  $("openTrees").textContent = obstacles.canopy
     ? "Replace GeoTIFF"
-    : "Import canopy GeoTIFF";
+    : "Import 1 m GeoTIFF";
   if (!map?.getLayer("terrain-shade")) return;
   if (map.getLayer("vegetation")) map.removeLayer("vegetation");
   if (map.getSource("vegetation")) map.removeSource("vegetation");
-  installOverlays(map, layers.canopy);
+  installOverlays(map, obstacles.canopy);
   syncSurfaces();
 }
 function inspectSurface({ lngLat }) {
@@ -1237,8 +1218,8 @@ function inspectSurface({ lngLat }) {
     const h = elevationAt(lngLat);
     $("elevationValue").textContent = Number.isFinite(h) ? f(h) + " m" : "—";
   }
-  if (layers.canopy && $("vegetation").checked) {
-    const h = canopyHeight({ lon: lngLat.lng, lat: lngLat.lat }, layers.canopy);
+  if ($("vegetation").checked) {
+    const h = obstacles.treeHeightAt({ lon: lngLat.lng, lat: lngLat.lat });
     $("vegetationValue").textContent = h > 0 ? f(h) + " m" : "—";
   }
 }
@@ -1258,6 +1239,6 @@ for (const [id, ramp] of Object.entries(ramps)) {
 }
 $("openTrees").onclick = () => $("canopy").click();
 $("fitTrees").onclick = () => {
-  if (layers.canopy && map)
-    map.fitBounds(canopyBounds(layers.canopy), { padding: 40, maxZoom: 19 });
+  if (obstacles.canopy && map)
+    map.fitBounds(canopyBounds(obstacles.canopy), { padding: 40, maxZoom: 19 });
 };

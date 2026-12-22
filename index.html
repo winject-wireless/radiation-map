@@ -108,12 +108,13 @@
         <section>
           <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Single knife-edge estimate. No multipath or foliage penetration. Peak receive gain 0 dBi. Optional beam uses peak EIRP and reciprocal roll-off. AMSL follows the DEM datum. Obstacles may duplicate surface elevation. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
 <details class="obstacles"><summary>Buildings &amp; vegetation</summary>
-          <button id="loadOSM">Load OSM buildings around origin</button>
-          <small id="osmStatus" role="status">Uses coverage radius. Sends area to Overpass.</small>
+          <label class="check"><input autocomplete="off" id="useBuildings" type="checkbox" checked>OSM buildings</label>
+          <label class="check"><input autocomplete="off" id="useTrees" type="checkbox" checked>Meta tree canopy</label>
+          <small id="obstacleStatus" role="status">Loads automatically around links and coverage.</small>
           <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
-          <label>Meta canopy · local GeoTIFF (m)<input autocomplete="off" id="canopy" type="file" accept=".tif,.tiff"></label>
-          <small id="treeStatus" role="status">North-up EPSG:4326 or 3857</small>
-          <button id="clearLayers">Clear obstacles</button></details>
+          <label>Detailed canopy · local GeoTIFF (m)<input autocomplete="off" id="canopy" type="file" accept=".tif,.tiff"></label>
+          <small id="treeStatus" role="status">Optional. North-up EPSG:4326 or 3857</small>
+          <button id="clearCanopy" disabled>Remove imported canopy</button></details>
           <label>Frequency (MHz)<input autocomplete="off" id="frequency" type="number" min="20" max="20000" value="915" step="1"></label>
           <label
             >Model<select autocomplete="off" id="model">
@@ -174,12 +175,12 @@
                 <label class="check"><input autocomplete="off" id="elevation" type="checkbox">Elevation <output id="elevationValue"></output></label>
                 <div class="heightScale" id="elevationScale"></div>
                 <label>Opacity<input autocomplete="off" id="elevationAlpha" type="range" min="0" max="100" value="58"></label>
-                <label class="check"><input autocomplete="off" id="vegetation" type="checkbox" disabled>Meta canopy <output id="vegetationValue"></output></label>
+                <label class="check"><input autocomplete="off" id="vegetation" type="checkbox" checked>Meta canopy <output id="vegetationValue"></output></label>
                 <div class="heightScale" id="vegetationScale"></div>
                 <label>Opacity<input autocomplete="off" id="vegetationAlpha" type="range" min="0" max="100" value="80"></label>
-                <a id="getTrees" target="_blank" rel="noopener noreferrer">Download Meta tile at map center ↗ (large)</a>
+                <a id="getTrees" target="_blank" rel="noopener noreferrer">Download 1 m Meta tile at map center ↗ (large)</a>
                 <small id="treeProgress" role="status"></small>
-                <div class="surface-actions"><button id="openTrees">Import canopy GeoTIFF</button><button id="fitTrees" disabled>Fit</button></div>
+                <div class="surface-actions"><button id="openTrees">Import 1 m GeoTIFF</button><button id="fitTrees" disabled>Fit</button></div>
               </div>
             </details>
           </div>
@@ -297,6 +298,13 @@
           target="_blank"
           rel="noopener"
           >Mapterhorn sources</a
+        >
+        · Canopy:
+        <a
+          href="https://registry.opendata.aws/dataforgood-fb-forestsv2/"
+          target="_blank"
+          rel="noopener"
+          >Meta / WRI CHMv2</a
         ></span
       >
     </footer>

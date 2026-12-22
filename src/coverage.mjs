@@ -7,7 +7,8 @@ import {
   C,
   knifeLoss,
 } from "./rf.mjs?v=stations-2";
-import { obstruction } from "./obstacles.mjs?v=review-1";
+import { mercator } from "./terrain.mjs?v=review-1";
+import { obstructionSampler } from "./obstacles.mjs?v=review-1";
 
 // Each invocation reduces a terrain profile to its worst normalized obstruction.
 // Frequencies and EIRP budgets stay in the shared CPU model.
@@ -104,17 +105,20 @@ export function reduceCPU(samples, rays) {
   }
   return result;
 }
-export async function calculate(config, sample, gpu, progress) {
+// ground(u, v) returns elevation at a Web Mercator position, NaN when missing.
+export async function calculate(config, ground, gpu, progress) {
   const { num, a, b, bounds, radius, step, metric, opts } = config;
   const { w, east, n, s } = bounds;
   const values = new Float32Array(num * num).fill(NaN);
   const outgoing = new Float32Array(values.length).fill(NaN);
   const incoming = new Float32Array(values.length).fill(NaN);
-  const h0 = sample(a);
+  const start0 = mercator(a);
+  const h0 = ground(start0.u, start0.v);
   if (!Number.isFinite(h0)) throw Error("Elevation unavailable at origin");
   if (altitude(a, h0) < h0) throw Error("Origin below terrain");
   let invalid = 0,
     valid = 0;
+  const obstacle = config.layers ? obstructionSampler(config.layers) : null;
   const batch = 4096;
   const samples = new Float32Array(batch * Math.ceil(radius / step));
   const rays = new Float64Array(batch * 8);
@@ -131,20 +135,25 @@ export async function calculate(config, sample, gpu, progress) {
       };
       const d = distance(a, p);
       if (d > radius || d < 1) continue;
-      const h = sample(p);
+      const target = mercator(p);
+      const h = ground(target.u, target.v);
       if (!Number.isFinite(h) || altitude(p, h) < h) {
         invalid++;
         continue;
       }
       const segments = opts.model === "terrain" ? Math.ceil(d / step) : 1;
       const start = count;
+      // Points are evenly spaced in latitude. A quadratic through the exact Mercator
+      // rows of both ends and the middle stays within 5 mm over a 12 km radius.
+      const bend =
+        4 * mercator(interpolate(a, p, 0.5)).v - 2 * (start0.v + target.v);
       for (let j = 1; j < segments; j++) {
-        const point = interpolate(a, p, j / segments);
-        const v =
-          sample(point) +
-          (config.layers ? Math.abs(obstruction(point, config.layers)) : 0);
-        if (!Number.isFinite(v)) break;
-        samples[count++] = v;
+        const t = j / segments,
+          u = start0.u + (target.u - start0.u) * t,
+          v = start0.v + (target.v - start0.v) * t + bend * t * (1 - t);
+        const height = ground(u, v) + (obstacle ? Math.abs(obstacle(u, v)) : 0);
+        if (!Number.isFinite(height)) break;
+        samples[count++] = height;
       }
       if (count - start !== segments - 1) {
         invalid++;

@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Terrain, tilePosition } from "../src/terrain.mjs";
+import {
+  Terrain,
+  mercator,
+  terrainSampler,
+  tilePosition,
+} from "../src/terrain.mjs";
 
 const height = (x, y) => (x % 100) + (y % 100) / 100;
 function stub() {
@@ -34,7 +39,8 @@ test("Concurrent terrain jobs keep their tiles when the shared cache evicts them
     for (const p of points) {
       const { x, y } = tilePosition(p);
       const expected = Math.fround(height(Math.floor(x), Math.floor(y)));
-      assert.equal(terrain.sample(p, tiles), expected);
+      const { u, v } = mercator(p);
+      assert.equal(terrainSampler(tiles)(u, v), expected);
     }
 });
 test("A 12 km radius works at 68 degrees and huge areas are refused", async () => {
