@@ -9,7 +9,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=points-1" />
+    <link rel="stylesheet" href="./style.css?v=eirp-1" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -18,7 +18,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=points-1"></script>
+    <script type="module" src="./src/app.mjs?v=eirp-1"></script>
   </head>
   <body>
     <header>
@@ -96,12 +96,9 @@
               </select></label
             >
           </div>
-          <label class="check"
-            ><input id="tracking" type="checkbox" /> Candidate antenna tracks
-            origin</label
-          >
+
           <p class="hint" id="coverageHint">
-            Moving the origin refreshes coverage automatically.
+            Moving the origin refreshes coverage automatically. Receive gain is 0 dBi.
           </p>
           <div class="buttons">
             <button class="primary" id="run">Calculate coverage</button

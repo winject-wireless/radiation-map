@@ -1,5 +1,5 @@
 import { Terrain } from "./terrain.mjs";
-import { calculate, accelerator } from "./coverage.mjs";
+import { calculate, accelerator } from "./coverage.mjs?v=eirp-1";
 self.onmessage = async ({ data }) => {
   try {
     const terrain = new Terrain();

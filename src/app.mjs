@@ -1,5 +1,5 @@
 import { basemapStyle, loadEsriStyle } from "./basemaps.mjs?v=1";
-import { R, C, rad, distance, profilePoints, link, clamp } from "./rf.mjs";
+import { R, C, rad, distance, profilePoints, link, clamp } from "./rf.mjs?v=eirp-1";
 import { Terrain, TILE_ENDPOINT } from "./terrain.mjs";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
@@ -9,41 +9,24 @@ const stations = [
     lat: 9.651,
     lon: 123.873,
     agl: 20,
-    power: 30,
+    eirp: 31,
     freq: 915,
     sensitivity: -120,
-    cable: 1,
-    gain: 2,
-    pattern: "isotropic",
-    yaw: 0,
-    pitch: 0,
-    beamwidth: 65,
   },
   {
     lat: 9.62,
     lon: 123.837,
     agl: 40,
-    power: 20,
+    eirp: 21,
     freq: 915,
     sensitivity: -120,
-    cable: 1,
-    gain: 2,
-    pattern: "isotropic",
-    yaw: 0,
-    pitch: 0,
-    beamwidth: 65,
   },
 ];
 const fields = [
   ["agl", "Height AGL (m)", 0, 10000, 1],
   ["freq", "Frequency (MHz)", 20, 20000, 1],
-  ["power", "TX power (dBm)", -50, 70, 1],
+  ["eirp", "EIRP (dBm)", -50, 70, 1],
   ["sensitivity", "RX threshold (dBm)", -160, 0, 1],
-  ["gain", "Peak gain (dBi)", -30, 60, 0.1],
-  ["cable", "Cable loss (dB)", 0, 40, 0.1],
-  ["yaw", "Heading (°)", 0, 360, 1],
-  ["pitch", "Elevation (°)", -90, 90, 1],
-  ["beamwidth", "Beamwidth (°)", 1, 180, 1],
 ];
 let map,
   markers = [],
@@ -66,14 +49,14 @@ function stationInputs() {
     d.innerHTML =
       `<div class="location"><span class="point ${name}">${name}</span><label>Location · ${name}<input readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
   <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button></div>
-  <details><summary>Radio &amp; antenna · ${name}</summary><div class="station-body"><div class="fieldrow">` +
+  <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow">` +
       fields
         .map(
           ([key, label, min, max, step]) =>
             `<label>${label}<input type="number" data-radio="${i}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${stations[i][key]}"></label>`,
         )
         .join("") +
-      `<label>Antenna<select data-radio="${i}" data-key="pattern"><option value="isotropic">Constant gain</option><option value="beam">Ideal beam</option></select></label></div></div></details>`;
+      `</div></div></details>`;
     $("stations").append(d);
     $("pin" + i).onclick = () => arm(pin === i ? null : i);
     updateMarker(i);
@@ -649,8 +632,7 @@ async function runCoverage() {
     n: a.lat + dl,
   };
   const metric = $("metric").value,
-    opts = options(),
-    tracking = $("tracking").checked;
+    opts = options();
   const limits =
     metric === "min"
       ? [-20, 30, "Minimum bidirectional margin", "dB"]
@@ -680,7 +662,7 @@ async function runCoverage() {
       throw Error("Area crosses supported map bounds.");
     await terrain.prepareBox(bounds.w, bounds.s, bounds.east, bounds.n);
     if (id !== job) return;
-    worker = new Worker(new URL("./coverage-worker.mjs", import.meta.url), {
+    worker = new Worker(new URL("./coverage-worker.mjs?v=eirp-1", import.meta.url), {
       type: "module",
     });
     worker.onerror = (e) => fail(e.message || "Coverage worker unavailable");
@@ -736,7 +718,6 @@ async function runCoverage() {
       b,
       opts,
       metric,
-      tracking,
       radius,
       num,
       bounds,
@@ -784,7 +765,7 @@ for (const id of ["shade", "contours", "terrain3d", "coverageVisible"])
   };
 for (const id of ["model", "step", "kfactor"])
   $(id).onchange = () => schedule();
-for (const id of ["origin", "metric", "radius", "grid", "tracking"])
+for (const id of ["origin", "metric", "radius", "grid"])
   $(id).onchange = () => refreshCoverage();
 $("run").onclick = runCoverage;
 $("clear").onclick = clearCoverage;

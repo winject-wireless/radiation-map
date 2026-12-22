@@ -1,15 +1,14 @@
 import {
   distance,
   link,
-  alignCandidate,
   interpolate,
   R,
   C,
   knifeLoss,
-} from "./rf.mjs";
+} from "./rf.mjs?v=eirp-1";
 
 // Each invocation reduces a terrain profile to its worst normalized obstruction.
-// Frequencies, beam orientation and budgets stay in the shared CPU model.
+// Frequencies and EIRP budgets stay in the shared CPU model.
 const shader = `
 @group(0) @binding(0) var<storage,read> heights:array<f32>;
 @group(0) @binding(1) var<storage,read> rays:array<vec4f>;
@@ -104,7 +103,7 @@ export function reduceCPU(samples, rays) {
   return result;
 }
 export async function calculate(config, sample, gpu, progress) {
-  const { num, a, b, bounds, radius, step, metric, tracking, opts } = config;
+  const { num, a, b, bounds, radius, step, metric, opts } = config;
   const { w, east, n, s } = bounds;
   const values = new Float32Array(num * num).fill(NaN);
   const h0 = sample(a);
@@ -144,7 +143,6 @@ export async function calculate(config, sample, gpu, progress) {
         count = start;
         continue;
       }
-      if (tracking) p = alignCandidate(p, a, h, h0);
       rays.set(
         [start, segments, d, d / (2 * R * opts.k), h0 + a.agl, h + p.agl, 0, 0],
         cells.length * 8,

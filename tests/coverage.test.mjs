@@ -1,22 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calculate } from "../src/coverage.mjs";
-import { link, profilePoints, alignCandidate } from "../src/rf.mjs";
+import { link, profilePoints } from "../src/rf.mjs";
 const a = {
   lat: 0,
   lon: 0,
   agl: 12,
-  power: 30,
+  eirp: 34,
   freq: 915,
   sensitivity: -120,
-  cable: 1,
-  gain: 5,
-  pattern: "beam",
-  yaw: 20,
-  pitch: 4,
-  beamwidth: 45,
 };
-const b = { ...a, agl: 30, power: 18, freq: 2450, sensitivity: -90 };
+const b = { ...a, agl: 30, eirp: 22, freq: 2450, sensitivity: -90 };
 const sample = (p) => (Math.abs(p.lon - 0.002) < 0.0005 ? 90 : 10);
 const config = {
   a,
@@ -25,12 +19,11 @@ const config = {
   radius: 1100,
   num: 10,
   opts: { model: "terrain", k: 4 / 3 },
-  tracking: true,
   step: 20,
 };
 for (const metric of ["in", "out", "min", "loss"])
   test(
-    "Coverage matches point model including diffraction and tracking · " +
+    "Coverage matches point model including diffraction and EIRP · " +
       metric,
     async () => {
       const p = { ...b, lat: 0.001, lon: 0.007 };
@@ -38,7 +31,7 @@ for (const metric of ["in", "out", "min", "loss"])
       const { ab, ba } = link(
         path,
         a,
-        alignCandidate(p, a, sample(p), sample(a)),
+        p,
         config.opts,
       );
       const expected = {
