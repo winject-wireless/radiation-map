@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=long-coverage";
+} from "./coverage-map.mjs?v=wide-radius";
 import {
   metaTile,
   registerOverlays,
@@ -12,15 +12,15 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=long-coverage";
+} from "./overlays.mjs?v=wide-radius";
 import {
   Obstacles,
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=long-coverage";
+} from "./obstacles.mjs?v=wide-radius";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=long-coverage";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=wide-radius";
 import {
   R,
   C,
@@ -34,8 +34,8 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=long-coverage";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=long-coverage";
+} from "./rf.mjs?v=wide-radius";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=wide-radius";
 import {
   cleanStations,
   cleanView,
@@ -43,7 +43,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=long-coverage";
+} from "./workspace.mjs?v=wide-radius";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -236,7 +236,7 @@ async function pointLink(i, j) {
   const opts = options(),
     [a, b] = await Promise.all([radio(i), radio(j)]),
     d = distance(a, b);
-  if (d < 1 || d > 120000) return { result: null };
+  if (d < 1) return { result: null };
   const p = profilePoints(a, b, step());
   const { ground, layers, wanted, failed } = await groundAlong(p);
   const obstacle = obstructionSampler(layers);
@@ -443,7 +443,7 @@ function movePoint(i, p, dragging = false) {
 function normalizeNumber(id) {
   const el = $(id),
     n = el.valueAsNumber;
-  el.value = Number.isFinite(n) ? clamp(n, +el.min, +el.max) : el.defaultValue;
+  el.value = Number.isFinite(n) ? clamp(n, +el.min, el.max === "" ? Infinity : +el.max) : el.defaultValue;
 }
 function frequency() {
   return clamp(Number($("frequency").value) || 915, 20, 20000);
@@ -518,8 +518,8 @@ async function recompute() {
   updateReadings();
   $("distance").textContent = f(d / 1000, 2) + " km";
   $("linkStatus").textContent = "Sampling terrain…";
-  if (d < 1 || d > 120000) {
-    resetResult("Preview supports links from 1 m to 120 km");
+  if (d < 1) {
+    resetResult("Stations must be at least 1 m apart");
     return;
   }
   try {
@@ -1120,6 +1120,9 @@ function palette(value, min, max, invert = false) {
   return colors[i].map((v, j) => Math.round(v + (colors[i + 1][j] - v) * u));
 }
 const MAX_CELLS = 6e6; // per run, about 100 MB of results
+// Zoom 14 tiles around the area. Listing more blocks the page for seconds, and a run loads
+// only the 128 closest ones anyway.
+const MAX_TILES = 1e6;
 let coverageMap = null,
   canopyId = 0; // changes with the imported canopy
 // Everything the drawn cells depend on: cell values, and the size and grids of the area. The
@@ -1303,7 +1306,7 @@ function coverageScales() {
 }
 // Semi-minor axis of the inner ellipse in metres.
 function coverageRadius() {
-  return clamp(+$("radius").value || 3, 0.001, 12) * 1000;
+  return Math.max(+$("radius").value || 3, 0.001) * 1000;
 }
 async function runCoverage() {
   stopJob();
@@ -1332,6 +1335,8 @@ async function runCoverage() {
       { u0, u1, v0, v1 } = shape.outer;
     if (u0 < 0 || u1 > 1 || v0 < 0 || v1 > 1)
       throw Error("Area crosses supported map bounds.");
+    if ((u1 - u0) * (v1 - v0) * 4 ** 14 > MAX_TILES)
+      throw Error("Area too large. Use a smaller radius or a shorter link.");
     if (shape.cells(+$("gridMin").value) > MAX_CELLS)
       throw Error("Too many cells. Use a larger finest grid or a smaller radius.");
     const tiles = await terrain.collect(shape.tiles(12));
@@ -1389,7 +1394,7 @@ async function runCoverage() {
       throw Error("No grid point in this area. Use a finer grid or a larger radius.");
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=long-coverage", import.meta.url),
+      new URL("./coverage-worker.mjs?v=wide-radius", import.meta.url),
       {
         type: "module",
       },

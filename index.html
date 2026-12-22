@@ -10,7 +10,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=long-coverage" />
+    <link rel="stylesheet" href="./style.css?v=wide-radius" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -19,7 +19,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=long-coverage"></script>
+    <script type="module" src="./src/app.mjs?v=wide-radius"></script>
   </head>
   <body>
     <header>
@@ -82,7 +82,6 @@
                 id="radius"
                 type="number"
                 min=".001"
-                max="12"
                 step=".001"
                 value="3" /></label
             ><label title="Coverage zones: the ellipse around the link, then wider ones up to the outer circle"
