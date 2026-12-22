@@ -1,4 +1,4 @@
-import { RAY, obstruction, reduceProfiles, treeReach } from "./diffraction.mjs?v=trees-1";
+import { RAY, obstruction, reduceProfiles, treeReach } from "./diffraction.mjs?v=grid-1m";
 export const R = 6371008.8,
   C = 299792458;
 export const rad = (d) => (d * Math.PI) / 180,

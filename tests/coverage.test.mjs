@@ -90,6 +90,10 @@ test("Missing terrain, blocked antennas and missing obstacles are told apart", a
   const low = { ...b, reference: "AMSL", agl: 20 };
   const blocked = await run({ b: low }, at((p) => (p.lon > 0.005 ? 50 : 10)));
   assert.deepEqual([...blocked.state], [VALID, BLOCKED]);
+  // Cells of a 1 m grid next to the origin have no link. They are not tried again.
+  const here = mercator(a),
+    close = await run({ positions: Float64Array.of(here.u + 1e-8, here.v) }, at(() => 10));
+  assert.deepEqual([...close.state], [BLOCKED]);
   // The path to the first cell stays south of the equator, the other one north of it.
   const buildings = new Map(),
     absent = { buildings: new Set(["8192/8191"]) };

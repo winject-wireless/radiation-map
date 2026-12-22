@@ -4,7 +4,7 @@ import {
   link,
   interpolate,
   R,
-} from "./rf.mjs?v=trees-1";
+} from "./rf.mjs?v=grid-1m";
 import {
   RAY,
   RESULT,
@@ -12,10 +12,10 @@ import {
   obstruction,
   reduceProfiles,
   treeReach,
-} from "./diffraction.mjs?v=trees-1";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=trees-1";
-import { mercator, unproject } from "./terrain.mjs?v=trees-1";
-import { obstructionSampler } from "./obstacles.mjs?v=trees-1";
+} from "./diffraction.mjs?v=grid-1m";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=grid-1m";
+import { mercator, unproject } from "./terrain.mjs?v=grid-1m";
+import { obstructionSampler } from "./obstacles.mjs?v=grid-1m";
 
 // Reduces terrain profiles on the GPU like reduceProfiles(). Frequencies and EIRP budgets stay
 // in the shared CPU model. null without WebGPU.
@@ -132,7 +132,10 @@ export async function calculate(config, ground, gpu, onBatch) {
           ? Math.max(1, Math.min(MAX_SEGMENTS, Math.ceil(d / step)))
           : 1;
       if (count + segments > MAX_SAMPLES) break;
-      if (d < 1) continue;
+      if (d < 1) {
+        blocked.push(i - first); // on the origin itself, there is no link to calculate
+        continue;
+      }
       const h = ground(u1, v1);
       if (!Number.isFinite(h)) continue;
       if (obstacle) {

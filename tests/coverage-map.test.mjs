@@ -8,6 +8,7 @@ import {
   VALID,
   coverageShape,
   gridLevels,
+  quality,
 } from "../src/coverage-map.mjs";
 import { distance } from "../src/rf.mjs";
 import { mercator, unproject } from "../src/terrain.mjs";
@@ -38,6 +39,7 @@ test("Grid limits and level count give aligned cell sizes", () => {
   assert.deepEqual(gridLevels(90, 360, 1), [1]);
   assert.deepEqual(gridLevels(90, 90, 4), [1]); // equal limits leave one level
   assert.deepEqual(gridLevels(90, 180, 6), [1, 2]); // same multiple only once
+  assert.deepEqual([1, 2, 3, 360].map(quality), [100, 50, 33, 0.28]);
 });
 test("The inner ellipse has the stations in its foci and the radius as semi-minor axis", () => {
   for (const candidate of [east, north, { lat: 60, lon: 10.4 }]) {
@@ -94,6 +96,24 @@ test("Map tiles cover the outer zone, tiles of the link first", () => {
     return keys.indexOf(Math.floor(u * 4096) + "/" + Math.floor(v * 4096));
   };
   assert.ok(place(origin) < keys.length / 2 && place(far) < keys.length / 2);
+});
+test("Map tiles cover every path of a zone thinner than a tile", () => {
+  for (const lat of [-35, 9.6, 60])
+    for (const d of [0.004, 0.09, -0.5])
+      for (const radius of [1, 20, 250])
+        for (const z of [12, 14]) {
+          const a = { lat, lon: 124 },
+            b = { lat: lat + d, lon: 124 + 1.3 * Math.abs(d) },
+            tiles = coverageShape(a, b, radius, [1]).tiles(z),
+            keys = new Set(tiles.map((t) => t.join("/")));
+          for (let i = 0; i <= 5000; i++) {
+            const t = i / 5000,
+              { u, v } = mercator({ lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t });
+            assert.ok(keys.has(Math.floor(u * 2 ** z) + "/" + Math.floor(v * 2 ** z)));
+          }
+          // Not many more than a line needs.
+          assert.ok(tiles.length <= 12 + (2.3 * Math.abs(d) * 2 ** z) / 360 / Math.cos((lat * Math.PI) / 180) * 1.6);
+        }
 });
 test("Every place in a zone gets at least the quality of that zone", () => {
   const map = new CoverageMap(origin, 90),
@@ -178,6 +198,37 @@ test("Moving the candidate keeps results and calculates only improvements", () =
   assert.equal(chunk.outgoing[(y - chunk.y) * 64 + x - chunk.x], 1);
   // Coarser limits later need no work where finer results exist.
   assert.equal(fill(map, coverageShape(origin, north, 3000, [2]))[2], undefined);
+});
+test("Planning a 1 m grid finds every cell of long thin and of tiny zones", () => {
+  const near = { lat: origin.lat + 0.003, lon: origin.lon + 0.002 };
+  for (const [candidate, radius, levels] of [
+    [near, 1, [1]],
+    [near, 20, [1, 5]],
+    [origin, 1, [1]],
+  ]) {
+    const shape = coverageShape(origin, candidate, radius, levels),
+      map = new CoverageMap(origin, 1),
+      found = new Set();
+    for (const { scale, cells } of map.plan(shape))
+      for (let i = 0; scale === 1 && i < cells.length; i += 2)
+        found.add(cells[i] + "/" + cells[i + 1]);
+    const { u0, u1, v0, v1 } = shape.box(0),
+      index = (value, start) => Math.floor((value - start) / map.cell);
+    let expected = 0;
+    for (let y = index(v0, map.v) - 2; y <= index(v1, map.v) + 2; y++)
+      for (let x = index(u0, map.u) - 2; x <= index(u1, map.u) + 2; x++)
+        if (shape.inside(0, map.u + (x + 0.5) * map.cell, map.v + (y + 0.5) * map.cell)) {
+          assert.ok(found.has(x + "/" + y));
+          expected++;
+        }
+    assert.ok(expected > 0);
+    assert.equal(found.size, expected);
+  }
+  // About 100 km at 1 m: the box around it has billions of cells, the zone few.
+  const far = { lat: origin.lat + 0.6, lon: origin.lon + 0.6 },
+    shape = coverageShape(origin, far, 1, [1]),
+    [pass] = new CoverageMap(origin, 1).plan(shape);
+  assert.ok(Math.abs(pass.cells.length / 2 / shape.cells(1) - 1) < 0.1);
 });
 test("Incomplete cells are repeated on request, blocked never, missing always", () => {
   const shape = coverageShape(origin, east, 1000, [1]);

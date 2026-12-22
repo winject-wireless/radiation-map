@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=trees-1";
+} from "./coverage-map.mjs?v=grid-1m";
 import {
   metaTile,
   registerOverlays,
@@ -12,15 +12,15 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=trees-1";
+} from "./overlays.mjs?v=grid-1m";
 import {
   Obstacles,
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=trees-1";
+} from "./obstacles.mjs?v=grid-1m";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=trees-1";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=grid-1m";
 import {
   R,
   C,
@@ -34,8 +34,8 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=trees-1";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=trees-1";
+} from "./rf.mjs?v=grid-1m";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=grid-1m";
 import {
   cleanStations,
   cleanView,
@@ -43,7 +43,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=trees-1";
+} from "./workspace.mjs?v=grid-1m";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -1303,7 +1303,7 @@ function coverageScales() {
 }
 // Semi-minor axis of the inner ellipse in metres.
 function coverageRadius() {
-  return clamp(+$("radius").value || 3, 0.25, 12) * 1000;
+  return clamp(+$("radius").value || 3, 0.001, 12) * 1000;
 }
 async function runCoverage() {
   stopJob();
@@ -1387,9 +1387,11 @@ async function runCoverage() {
           ? " · ⚠ " + failed.join(" and ") + " missing in part of this area"
           : "");
     };
+    if (!total && !target.extent)
+      throw Error("No grid point in this area. Use a finer grid or a larger radius.");
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=trees-1", import.meta.url),
+      new URL("./coverage-worker.mjs?v=grid-1m", import.meta.url),
       {
         type: "module",
       },

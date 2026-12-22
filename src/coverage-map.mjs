@@ -1,5 +1,5 @@
-import { R } from "./rf.mjs?v=trees-1";
-import { mercator, unproject } from "./terrain.mjs?v=trees-1";
+import { R } from "./rf.mjs?v=grid-1m";
+import { mercator, unproject } from "./terrain.mjs?v=grid-1m";
 
 const CIRCLE = 1.2, // outer circle radius relative to the inner semi-major axis
   CHUNK = 64,
@@ -7,7 +7,7 @@ const CIRCLE = 1.2, // outer circle radius relative to the inner semi-major axis
 // Cell states. INCOMPLETE has a value, but its path crossed missing obstacle tiles.
 export const VALID = 1,
   INCOMPLETE = 2,
-  BLOCKED = 3, // candidate antenna below terrain
+  BLOCKED = 3, // candidate antenna below terrain, or less than 1 m from the origin
   MISSING = 4; // no elevation data, tried again by the next run
 
 // Cell sizes from the finest to the coarsest grid in equal ratios, as whole multiples of
@@ -22,8 +22,9 @@ export function gridLevels(finest, coarsest, count) {
     ),
   ];
 }
-// Quality of a cell size, percent of the finest grid.
-export const quality = (scale) => Math.round(100 / scale);
+// Quality of a cell size, percent of the finest grid, with two digits so that cells hundreds
+// of times wider do not show as 0.
+export const quality = (scale) => Number((100 / scale).toPrecision(2));
 
 // Zones around a link, one per quality level. The best level fills an ellipse with origin
 // and candidate in its foci and `radius` metres as semi-minor axis. The lowest fills a
@@ -64,9 +65,46 @@ export function coverageShape(origin, candidate, radius, scales) {
       dv = Math.hypot(a * sin, b * cos) / metres;
     return { u0: uc - du, u1: uc + du, v0: vc - dv, v1: vc + dv };
   };
+  // West and east border of the zone at v, null where the zone does not reach. A long thin
+  // zone fills little of its box, so cells are searched row by row.
+  const row = (level, v) => {
+    const { a, b } = zones[level],
+      y = (v - vc) * metres,
+      p = (cos / a) ** 2 + (sin / b) ** 2,
+      q = p - (y / (a * b)) ** 2;
+    if (q < 0) return null;
+    const middle = (y * cos * sin * (1 / b ** 2 - 1 / a ** 2)) / p,
+      half = Math.sqrt(q) / p;
+    return [uc + (middle - half) / metres, uc + (middle + half) / metres];
+  };
+  // Smallest reach() in a rectangle. Exact, because a zone can be much thinner than a tile.
+  // Outside the center it lies on an edge, where reach() is a parabola.
+  const nearest = (level, west, east, north, south) => {
+    const within = (value, low, high) => Math.max(low, Math.min(high, value));
+    if (within(uc, west, east) === uc && within(vc, north, south) === vc) return 0;
+    const { a, b } = zones[level],
+      p = (cos / a) ** 2 + (sin / b) ** 2,
+      q = (sin / a) ** 2 + (cos / b) ** 2,
+      r = cos * sin * (1 / a ** 2 - 1 / b ** 2);
+    return Math.min(
+      ...[west, east].map((u) =>
+        reach(level, u, within(vc - (r * (u - uc)) / q, north, south)),
+      ),
+      ...[north, south].map((v) =>
+        reach(level, within(uc - (r * (v - vc)) / p, west, east), v),
+      ),
+    );
+  };
+  // Paths are straight in latitude and longitude, so they bend on the Mercator map, by up to
+  // this much over the longest path. Tiles allow for it, a thin zone is narrower than that.
+  const bend =
+    (1.2 * (2 * zones[last].a) ** 2 * Math.abs(Math.sinh(Math.PI * (1 - 2 * vc)))) /
+      (8 * R * metres) +
+    1 / metres;
   return {
     zones,
     box,
+    row,
     outer: box(last),
     // Approximate number of cells for a finest grid in metres. Each zone counts only the
     // area outside the next finer one.
@@ -81,21 +119,12 @@ export function coverageShape(origin, candidate, radius, scales) {
     tiles(z) {
       const n = 2 ** z,
         { u0, u1, v0, v1 } = box(last),
-        found = [],
-        within = (value, low) => Math.max(low, Math.min(low + 1, value));
+        found = [];
       for (let x = Math.floor(u0 * n); x <= Math.floor(u1 * n); x++)
-        for (let y = Math.floor(v0 * n); y <= Math.floor(v1 * n); y++) {
-          let near = Infinity,
-            touches =
-              reach(last, within(uc * n, x) / n, within(vc * n, y) / n) <= 1;
-          for (let i = 0; i <= 8; i++)
-            for (let j = 0; j <= 8; j++) {
-              const u = (x + i / 8) / n,
-                v = (y + j / 8) / n;
-              near = Math.min(near, reach(0, u, v));
-              touches ||= reach(last, u, v) <= 1.1;
-            }
-          if (touches) found.push({ near, tile: [x, y] });
+        for (let y = Math.floor((v0 - bend) * n); y <= Math.floor((v1 + bend) * n); y++) {
+          const tile = [x / n, (x + 1) / n, y / n - bend, (y + 1) / n + bend];
+          if (nearest(last, ...tile) <= 1)
+            found.push({ near: nearest(0, ...tile), tile: [x, y] });
         }
       return found.sort((s, t) => s.near - t.near).map((f) => f.tile);
     },
@@ -164,7 +193,7 @@ export class CoverageMap {
       const { scale } = shape.zones[level],
         size = this.cell * scale,
         finer = shape.zones[level - 1]?.scale,
-        { u0, u1, v0, v1 } = shape.box(level),
+        { v0, v1 } = shape.box(level),
         cells = [],
         positions = [];
       // True when the next finer level has every cell that touches this one. Zones are
@@ -185,16 +214,20 @@ export class CoverageMap {
           inside(last(x), last(y))
         );
       };
-      for (let y = Math.floor((v0 - this.v) / size); y <= (v1 - this.v) / size; y++)
-        for (let x = Math.floor((u0 - this.u) / size); x <= (u1 - this.u) / size; x++) {
-          const u = this.u + (x + 0.5) * size,
-            v = this.v + (y + 0.5) * size;
+      for (let y = Math.floor((v0 - this.v) / size); y <= (v1 - this.v) / size; y++) {
+        const v = this.v + (y + 0.5) * size,
+          row = shape.row(level, v);
+        if (!row) continue;
+        const [west, east] = row.map((u) => (u - this.u) / size);
+        for (let x = Math.floor(west) - 1; x <= east + 1; x++) {
+          const u = this.u + (x + 0.5) * size;
           if (!shape.inside(level, u, v)) continue;
           if (finer && occluded(x, y)) continue;
-          if (this.has(scale, x, y, retry, known)) continue;
+          if (known.length && this.has(scale, x, y, retry, known)) continue;
           cells.push(x, y);
           positions.push(u, v);
         }
+      }
       if (cells.length)
         passes.push({
           scale,

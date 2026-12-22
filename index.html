@@ -10,7 +10,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=trees-1" />
+    <link rel="stylesheet" href="./style.css?v=grid-1m" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -19,7 +19,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=trees-1"></script>
+    <script type="module" src="./src/app.mjs?v=grid-1m"></script>
   </head>
   <body>
     <header>
@@ -81,16 +81,16 @@
               title="Half the width of the ellipse with origin and candidate in its foci">Radius (km)<input autocomplete="off"
                 id="radius"
                 type="number"
-                min=".25"
+                min=".001"
                 max="12"
-                step=".25"
+                step=".001"
                 value="3" /></label
             ><label title="Coverage zones: the ellipse around the link, then wider ones up to the outer circle"
               >Levels<input autocomplete="off" id="levels" type="number" min="1" max="6" step="1" value="3" /></label>
             <label
-              >Finest grid (m)<input autocomplete="off" id="gridMin" type="number" min="10" max="1000" step="10" value="90" /></label
+              >Finest grid (m)<input autocomplete="off" id="gridMin" type="number" min="1" max="1000" step="1" value="90" /></label
             ><label
-              >Coarsest grid (m)<input autocomplete="off" id="gridMax" type="number" min="10" max="5000" step="10" value="360" /></label>
+              >Coarsest grid (m)<input autocomplete="off" id="gridMax" type="number" min="1" max="5000" step="1" value="360" /></label>
           </div>
           <small id="gridHint" class="hint"></small>
 
