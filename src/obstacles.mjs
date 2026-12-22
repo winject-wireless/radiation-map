@@ -1,7 +1,7 @@
-import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=ground-1";
-import { decodeBuildings } from "./mvt.mjs?v=ground-1";
-import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=ground-1";
-import { TileStore } from "./tiles.mjs?v=ground-1";
+import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=trees-1";
+import { decodeBuildings } from "./mvt.mjs?v=trees-1";
+import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=trees-1";
+import { TileStore } from "./tiles.mjs?v=trees-1";
 
 export const BUILDING_Z = 14,
   CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile
@@ -105,7 +105,8 @@ const treeHeight = (tile, x, y) =>
 // Returns (u, v) => surface height above ground. layers: { buildings, trees, canopy }.
 // buildings and trees map "x/y" to tiles, canopy is an imported raster that
 // replaces the tree tiles inside its window. absent lists tiles that are not loaded:
-// reading one of them sets .missed on the sampler.
+// reading one of them sets .missed on the sampler. .roof is the roof height at the last
+// position, also below a taller tree.
 export function obstructionSampler({ buildings, trees, canopy, absent }) {
   const miss = () => (sampler.missed = true);
   const finder = (tiles, z, gone) =>
@@ -119,6 +120,7 @@ export function obstructionSampler({ buildings, trees, canopy, absent }) {
   const sampler = (u, v) => {
     checkSurface?.(u, v);
     const roof = findRoof ? findRoof(u, v, roofHeight, 0) : 0;
+    sampler.roof = roof;
     let tree = canopy ? importedHeight(u, v, canopy) : NaN;
     if (Number.isNaN(tree)) tree = findTree ? findTree(u, v, treeHeight, 0) : 0;
     if (roof === 0 && tree === 0) return 0;

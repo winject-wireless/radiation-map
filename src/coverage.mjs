@@ -4,36 +4,21 @@ import {
   link,
   interpolate,
   R,
-  C,
-  knifeLoss,
-} from "./rf.mjs?v=ground-1";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=ground-1";
-import { mercator, unproject } from "./terrain.mjs?v=ground-1";
-import { obstructionSampler } from "./obstacles.mjs?v=ground-1";
+} from "./rf.mjs?v=trees-1";
+import {
+  RAY,
+  RESULT,
+  SHADER,
+  obstruction,
+  reduceProfiles,
+  treeReach,
+} from "./diffraction.mjs?v=trees-1";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=trees-1";
+import { mercator, unproject } from "./terrain.mjs?v=trees-1";
+import { obstructionSampler } from "./obstacles.mjs?v=trees-1";
 
-// Each invocation reduces a terrain profile to its worst normalized obstruction.
-// Frequencies and EIRP budgets stay in the shared CPU model.
-const shader = `
-@group(0) @binding(0) var<storage,read> heights:array<f32>;
-@group(0) @binding(1) var<storage,read> rays:array<vec4f>;
-@group(0) @binding(2) var<storage,read_write> result:array<f32>;
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) id:vec3u) {
- let i=id.x;
- if(i>=arrayLength(&result)){return;}
- let ray=rays[2u*i];
- let data=rays[2u*i+1u];
- let n=u32(ray.y);
- var worst=-1e20;
- for(var j=1u;j<n;j++){
-  let t=f32(j)/ray.y;
-  let q=ray.z*t*(1.0-t);
-  let h=heights[u32(ray.x)+j-1u];
-  let obstruction=h+q*ray.w-mix(data.x,data.y,t);
-  worst=max(worst,obstruction*sqrt(2.0/q));
- }
- result[i]=worst;
-}`;
+// Reduces terrain profiles on the GPU like reduceProfiles(). Frequencies and EIRP budgets stay
+// in the shared CPU model. null without WebGPU.
 export async function accelerator() {
   const adapter = await globalThis.navigator?.gpu?.requestAdapter();
   if (!adapter) return null;
@@ -41,7 +26,7 @@ export async function accelerator() {
   const pipeline = await device.createComputePipelineAsync({
     layout: "auto",
     compute: {
-      module: device.createShaderModule({ code: shader }),
+      module: device.createShaderModule({ code: SHADER }),
       entryPoint: "main",
     },
   });
@@ -58,7 +43,8 @@ export async function accelerator() {
       if (data.length) device.queue.writeBuffer(b, 0, data);
       return b;
     }
-    const bytes = rays.byteLength / 8;
+    const count = rays.length / RAY,
+      bytes = count * RESULT * 4;
     device.pushErrorScope("validation");
     let popped = false;
     try {
@@ -74,7 +60,7 @@ export async function accelerator() {
         pass = cmd.beginComputePass();
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, group);
-      pass.dispatchWorkgroups(Math.ceil(bytes / 256));
+      pass.dispatchWorkgroups(Math.ceil(count / 64));
       pass.end();
       cmd.copyBufferToBuffer(out, 0, read, 0, bytes);
       device.queue.submit([cmd.finish()]);
@@ -90,21 +76,23 @@ export async function accelerator() {
     }
   };
 }
-export function reduceCPU(samples, rays) {
-  const result = new Float64Array(rays.length / 8).fill(-Infinity);
-  for (let i = 0; i < result.length; i++) {
-    const [start, n, d, curve, z0, z1] = rays.subarray(i * 8, i * 8 + 6);
-    for (let j = 1; j < n; j++) {
-      const t = j / n,
-        q = d * t * (1 - t);
-      result[i] = Math.max(
-        result[i],
-        (samples[start + j - 1] + q * curve - z0 - (z1 - z0) * t) *
-          Math.sqrt(2 / q),
-      );
-    }
+// Whether GPU results give the losses of the CPU, for up to 64 rays of a batch. Browsers and
+// drivers differ, so each run checks its own. Rounding may move a point of trees across the
+// limit, so single rays may differ.
+function agrees(result, samples, rays, k, hz) {
+  const count = rays.length / RAY,
+    every = Math.ceil(count / 64);
+  let checked = 0,
+    off = 0;
+  for (let i = 0; i < count; i += every) {
+    const ray = rays.subarray(i * RAY, (i + 1) * RAY),
+      path = { d: ray[2], zA: ray[4], zB: ray[5], ae: R * k },
+      own = obstruction(reduceProfiles(samples, ray), 0, path, hz),
+      other = obstruction(result, i, path, hz);
+    checked++;
+    if (!(Math.abs(own.solid + own.trees - other.solid - other.trees) < 0.5)) off++;
   }
-  return result;
+  return off <= checked / 20;
 }
 const BATCH = 4096,
   MAX_SEGMENTS = 4096, // same limit as the point link profile
@@ -123,10 +111,12 @@ export async function calculate(config, ground, gpu, onBatch) {
   // Missing tiles at the ends count too: the ground there depends on them.
   obstacle?.(start0.u, start0.v);
   const originMissed = !!obstacle?.missed;
-  const total = positions.length / 2;
-  const samples = new Float32Array(MAX_SAMPLES);
-  const rays = new Float64Array(BATCH * 8);
+  const total = positions.length / 2,
+    reach = [a, b].map((s) => treeReach(s.freq * 1e6));
+  const samples = new Float32Array(2 * MAX_SAMPLES);
+  const rays = new Float64Array(BATCH * RAY);
   if (opts.model !== "terrain") gpu = null;
+  let trusted = false;
   for (let i = 0; i < total; ) {
     const first = i,
       cells = [],
@@ -162,9 +152,12 @@ export async function calculate(config, ground, gpu, onBatch) {
         const t = j / segments,
           u = start0.u + (u1 - start0.u) * t,
           v = start0.v + (v1 - start0.v) * t + bend * t * (1 - t);
-        const height = ground(u, v) + (obstacle ? Math.abs(obstacle(u, v)) : 0);
-        if (!Number.isFinite(height)) break;
-        samples[count++] = height;
+        const z = ground(u, v),
+          top = obstacle ? Math.abs(obstacle(u, v)) : 0;
+        if (!Number.isFinite(z + top)) break;
+        samples[2 * count] = z + (obstacle ? obstacle.roof : 0);
+        samples[2 * count + 1] = z + top;
+        count++;
       }
       if (count - start !== segments - 1) {
         count = start;
@@ -178,24 +171,29 @@ export async function calculate(config, ground, gpu, onBatch) {
           d / (2 * R * opts.k),
           altitude(a, h0),
           altitude(p, h),
-          0,
-          0,
+          h0,
+          h,
+          reach[0],
+          reach[1],
         ],
-        cells.length * 8,
+        cells.length * RAY,
       );
       cells.push({ i: i - first, p, h, d, missed: !!obstacle?.missed });
     }
-    const packed = rays.subarray(0, cells.length * 8),
-      heights = samples.subarray(0, count);
-    let peaks;
+    const packed = rays.subarray(0, cells.length * RAY),
+      heights = samples.subarray(0, 2 * count);
+    let reduced;
     if (gpu && cells.length) {
       try {
-        peaks = await gpu(heights, new Float32Array(packed));
+        reduced = await gpu(heights, new Float32Array(packed));
+        trusted ||= agrees(reduced, heights, packed, opts.k, a.freq * 1e6);
+        if (!trusted) throw Error("GPU results differ");
       } catch {
         gpu = null;
+        reduced = null;
       }
     }
-    peaks ??= reduceCPU(heights, packed);
+    reduced ??= reduceProfiles(heights, packed);
     const size = i - first,
       state = new Uint8Array(size).fill(MISSING),
       outgoing = new Float32Array(size).fill(NaN),
@@ -212,8 +210,14 @@ export async function calculate(config, ground, gpu, onBatch) {
         p,
         { model: "free", k: opts.k },
       );
-      const da = knifeLoss(peaks[j] * Math.sqrt(ab.frequency / C)),
-        db = knifeLoss(peaks[j] * Math.sqrt(ba.frequency / C));
+      const path = { d, zA: altitude(a, h0), zB: altitude(p, h), ae: R * opts.k },
+        extra = (hz, second) => {
+          if (opts.model !== "terrain") return 0;
+          const { solid, trees } = obstruction(reduced, j, path, hz, second);
+          return solid + trees;
+        },
+        da = extra(ab.frequency, false),
+        db = extra(ba.frequency, true);
       state[i] = missed ? INCOMPLETE : VALID;
       outgoing[i] = ab.rx - da;
       incoming[i] = ba.rx - db;

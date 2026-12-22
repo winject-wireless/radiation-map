@@ -1,3 +1,4 @@
+import { RAY, obstruction, reduceProfiles, treeReach } from "./diffraction.mjs?v=trees-1";
 export const R = 6371008.8,
   C = 299792458;
 export const rad = (d) => (d * Math.PI) / 180,
@@ -48,11 +49,6 @@ export function interpolate(a, b, t) {
 export function fspl(d, f) {
   if (!(d > 0 && f > 0)) return NaN;
   return 20 * Math.log10((4 * Math.PI * d * f) / C);
-}
-export function knifeLoss(v) {
-  return v <= -0.78
-    ? 0
-    : 6.9 + 20 * Math.log10(Math.sqrt((v - 0.1) ** 2 + 1) + v - 0.1);
 }
 export function profilePoints(a, b, step) {
   let d = distance(a, b),
@@ -141,25 +137,40 @@ function geometry(profile, a, b, k) {
     }),
   };
 }
-function oneWay(g, a, b, model, k, reverse) {
+// Loss above free space from a to b and back, see diffraction.mjs. points are evenly spaced
+// with h (ground), obstacle (roof, or minus the height of a taller tree) and roof (0 or the
+// roof below the tree).
+function obstructions({ d, zA, zB, points }, a, b, k) {
+  const samples = new Float32Array(2 * Math.max(0, points.length - 2)),
+    [hzA, hzB] = [a.freq * 1e6, b.freq * 1e6];
+  points.slice(1, -1).forEach((p, i) => {
+    samples[2 * i] = p.h + (p.roof ?? Math.max(0, p.obstacle || 0));
+    samples[2 * i + 1] = p.h + Math.abs(p.obstacle || 0);
+  });
+  const ray = new Float64Array(RAY);
+  ray.set([0, points.length - 1, d, d / (2 * R * k), zA, zB, points[0].h, points.at(-1).h]);
+  ray.set([treeReach(hzA), treeReach(hzB)], 8);
+  const result = reduceProfiles(samples, ray),
+    path = { d, zA, zB, ae: R * k };
+  return [obstruction(result, 0, path, hzA), obstruction(result, 0, path, hzB, true)];
+}
+function oneWay(g, a, b, extra, k, reverse) {
   const hz = a.freq * 1e6,
     w = C / hz;
   const start = reverse ? g.zB : g.zA,
     end = reverse ? g.zA : g.zB;
-  let v = -Infinity,
-    clear60 = Infinity,
+  let clear60 = Infinity,
     blocked = false;
   for (const p of g.points.slice(1, -1)) {
     const r = Math.sqrt((w * p.d * (g.d - p.d)) / g.d);
     if (r > 0) {
-      v = Math.max(v, (-Math.SQRT2 * p.clear) / r);
       clear60 = Math.min(clear60, p.clear - 0.6 * r);
       if (p.clear < 0) blocked = true;
     }
   }
   const free = fspl(g.slant, hz),
-    diff = model === "terrain" ? knifeLoss(v) : 0,
-    loss = free + diff;
+    { solid: diff, trees, depth } = extra,
+    loss = free + diff + trees;
   const el = elevation(end - start, g.d, k);
   const pattern =
     beamLoss(a, b, el, aim(a, start, k)) +
@@ -171,7 +182,9 @@ function oneWay(g, a, b, model, k, reverse) {
     margin: rx - b.sensitivity,
     loss,
     free,
-    diff,
+    diff, // diffraction over ground and roofs
+    trees, // added by trees
+    depth, // metres of trees on the path
     clear60,
     blocked,
     frequency: hz,
@@ -188,9 +201,11 @@ export function link(profile, a, b, { model = "terrain", k = 4 / 3 } = {}) {
     return null;
   const g = geometry(profile, a, b, k);
   if (g.zA < profile[0].h || g.zB < profile.at(-1).h) return null;
+  const none = { solid: 0, trees: 0, depth: 0 },
+    [out, back] = model === "terrain" ? obstructions(g, a, b, k) : [none, none];
   return {
     g,
-    ab: oneWay(g, a, b, model, k, false),
-    ba: oneWay(g, b, a, model, k, true),
+    ab: oneWay(g, a, b, out, k, false),
+    ba: oneWay(g, b, a, back, k, true),
   };
 }

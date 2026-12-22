@@ -7,6 +7,7 @@ import {
   MISSING,
   VALID,
 } from "../src/coverage-map.mjs";
+import { reduceProfiles } from "../src/diffraction.mjs";
 import { link, profilePoints } from "../src/rf.mjs";
 const a = {
   lat: 0,
@@ -65,6 +66,22 @@ test("Coverage matches point model including diffraction and EIRP", async () => 
     ["loss", ab.loss],
   ])
     assert.ok(Math.abs(result[name][1] - expected) < 0.0001, name);
+});
+test("GPU results are used only when they agree with the CPU", async () => {
+  const cpu = await run({}, at(sample)),
+    right = async (samples, rays) =>
+      Float32Array.from(reduceProfiles(samples, Float64Array.from(rays))),
+    wrong = async (samples, rays) => (await right(samples, rays)).map((x) => x * 0.5),
+    broken = async (samples, rays) => new Float32Array(rays.length);
+  for (const [gpu, engine] of [
+    [right, "WebGPU + CPU"],
+    [wrong, "CPU"],
+    [broken, "CPU"],
+  ]) {
+    const result = await run({}, at(sample), gpu);
+    assert.equal(result.engine, engine);
+    result.outgoing.forEach((x, i) => assert.ok(Math.abs(x - cpu.outgoing[i]) < 0.01));
+  }
 });
 test("Missing terrain, blocked antennas and missing obstacles are told apart", async () => {
   const missing = await run({}, at((p) => (p.lon > 0.005 ? NaN : 10)));

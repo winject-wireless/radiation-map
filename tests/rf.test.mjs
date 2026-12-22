@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {R,aim,beamLoss,elevation,bearing,deg,fspl,link,profilePoints,knifeLoss,distance} from '../src/rf.mjs';
+import {R,aim,beamLoss,elevation,bearing,deg,fspl,link,profilePoints,distance} from '../src/rf.mjs';
+import {knifeLoss} from '../src/diffraction.mjs';
 import {tilePosition,decodeElevation} from '../src/terrain.mjs';
 const a={lat:9.65,lon:123.85,agl:30,txPower:29,gain:2,lnaGain:0,freq:915,sensitivity:-120};
 const b={...a,lon:123.9,txPower:19};

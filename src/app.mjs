@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=ground-1";
+} from "./coverage-map.mjs?v=trees-1";
 import {
   metaTile,
   registerOverlays,
@@ -12,15 +12,15 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=ground-1";
+} from "./overlays.mjs?v=trees-1";
 import {
   Obstacles,
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=ground-1";
+} from "./obstacles.mjs?v=trees-1";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=ground-1";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=trees-1";
 import {
   R,
   C,
@@ -34,8 +34,8 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=ground-1";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=ground-1";
+} from "./rf.mjs?v=trees-1";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=trees-1";
 import {
   cleanStations,
   cleanView,
@@ -43,7 +43,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=ground-1";
+} from "./workspace.mjs?v=trees-1";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -244,6 +244,7 @@ async function pointLink(i, j) {
     const { u, v } = mercator(x);
     x.h = ground(u, v);
     x.obstacle = obstacle(u, v);
+    x.roof = obstacle.roof;
   }
   requestTiles(wanted);
   return { result: link(p, a, b, opts), loading: wanted.length > 0, failed };
@@ -600,6 +601,7 @@ function renderResult(res) {
       " dB · diffraction " +
       f(q.diff) +
       " dB" +
+      (q.depth ? " · trees " + f(q.trees) + " dB (" + f(q.depth, 0) + " m)" : "") +
       (q.pattern ? " · beam " + f(q.pattern) + " dB" : "");
   }
   $("los").textContent = res.ab.blocked ? "Obstructed" : "Clear LOS";
@@ -1387,7 +1389,7 @@ async function runCoverage() {
     };
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=ground-1", import.meta.url),
+      new URL("./coverage-worker.mjs?v=trees-1", import.meta.url),
       {
         type: "module",
       },

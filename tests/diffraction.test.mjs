@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  RAY,
+  foliageLoss,
+  knifeLoss,
+  obstruction,
+  reduceProfiles,
+  treeReach,
+} from "../src/diffraction.mjs";
+
+const C = 299792458,
+  AE = (6371008.8 * 4) / 3,
+  near = (x, y, limit) => assert.ok(Math.abs(x - y) <= limit, x + " is not " + y);
+// Loss over a path of n segments. ground and trees (height above ground) take t from 0 to 1.
+function loss({ d, n = 1000, ground = () => 0, trees = () => 0, a, b, hz = 915e6 }) {
+  const samples = new Float32Array(2 * (n - 1));
+  for (let j = 1; j < n; j++) {
+    const h = ground(j / n);
+    samples.set([h, h + trees(j / n)], 2 * (j - 1));
+  }
+  const ray = new Float64Array(RAY),
+    [zA, zB] = [ground(0) + a, ground(1) + b];
+  ray.set([0, n, d, d / (2 * AE), zA, zB, ground(0), ground(1), treeReach(hz), treeReach(hz)]);
+  return obstruction(reduceProfiles(samples, ray), 0, { d, zA, zB, ae: AE }, hz);
+}
+test("Knife edge has its known values", () => {
+  near(knifeLoss(0), 6.02, 0.02);
+  near(knifeLoss(1), 13.9, 0.15);
+  near(knifeLoss(2.4), 20.5, 0.2);
+  assert.equal(knifeLoss(-0.78), 0);
+});
+test("A single edge gives the Bullington loss of P.526", () => {
+  // 60 m above the line in the middle of 4 km, antennas 100 m above ground.
+  const d = 4000,
+    w = C / 915e6,
+    v = (60 + d / 4 * (d / (2 * AE))) * Math.sqrt((2 * d) / (w * 2000 * 2000)),
+    edge = knifeLoss(v),
+    found = loss({ d, a: 100, b: 100, ground: (t) => (t === 0.5 ? 160 : 0) });
+  near(found.solid, edge + (1 - Math.exp(-edge / 6)) * 10.08, 0.01);
+});
+test("Low antennas over flat ground lose what the reflected ray takes away", () => {
+  // Plane earth: 40 log d - 20 log(h1 h2), against free space.
+  for (const [d, h] of [
+    [2000, 2],
+    [3000, 3],
+    [1500, 1.5],
+  ]) {
+    const plane = 40 * Math.log10(d) - 40 * Math.log10(h),
+      free = 20 * Math.log10((4 * Math.PI * d * 915e6) / C);
+    near(loss({ d, a: h, b: h }).solid, plane - free, 3);
+  }
+  assert.equal(loss({ d: 2000, a: 80, b: 80 }).solid, 0);
+});
+test("More obstacles and more height never give less loss", () => {
+  const ridge = (at) => (t) => (Math.abs(t - at) < 0.002 ? 50 : 0),
+    path = { d: 5000, a: 10, b: 10 },
+    one = loss({ ...path, ground: ridge(0.3) }).solid,
+    two = loss({ ...path, ground: (t) => Math.max(ridge(0.3)(t), ridge(0.7)(t)) }).solid;
+  assert.ok(two > one + 1, two + " after " + one);
+  let last = -1;
+  for (let h = 0; h <= 60; h += 2) {
+    const { solid } = loss({ ...path, ground: (t) => (t === 0.5 ? h : 0) });
+    assert.ok(solid >= last - 0.6, h + " m");
+    last = solid;
+  }
+});
+test("Trees lie between no trees and solid trees, by their depth", () => {
+  near(foliageLoss(14, 1e9), 6.3, 0.05);
+  near(foliageLoss(100, 1e9), 19.95, 0.05);
+  const path = { d: 4000, a: 20, b: 20 },
+    wood = (metres, height = 40) => (t) =>
+      Math.abs(t - 0.5) * 4000 <= metres / 2 ? height : 0,
+    solid = (metres) => loss({ ...path, ground: wood(metres) }).solid,
+    open = loss(path).solid;
+  let last = 0;
+  for (const metres of [4, 12, 40, 100, 400, 1500]) {
+    const found = loss({ ...path, trees: wood(metres) });
+    near(found.solid, open, 1e-9);
+    near(found.depth, metres, 9);
+    assert.ok(found.trees > last && found.solid + found.trees <= solid(metres) + 1e-6);
+    last = found.trees;
+  }
+  // A line of trees takes a few dB, a deep wood is as good as solid.
+  assert.ok(loss({ ...path, trees: wood(12) }).trees < 7);
+  near(loss({ ...path, trees: wood(1500) }).trees + open, solid(1500), 0.5);
+  // Trees well below the ray do not matter.
+  assert.deepEqual(loss({ ...path, trees: wood(400, 4) }).trees, 0);
+});
+test("Trees on a hill count where the ray passes over it", () => {
+  const hill = (t) => 60 * Math.max(0, 1 - Math.abs(t - 0.5) * 10),
+    path = { d: 4000, a: 5, b: 5, ground: hill };
+  const { trees, depth } = loss({
+    ...path,
+    trees: (t) => (Math.abs(t - 0.5) < 0.01 ? 15 : 0),
+  });
+  // Going over them costs 2.1 dB, through them more. So they add nearly those 2.1 dB.
+  near(depth, 80, 9);
+  assert.ok(trees > 1.9 && trees < 2.13);
+  // Inside the hill there are no trees to pass, only those above its ridge line.
+  assert.equal(loss({ ...path, trees: (t) => (Math.abs(t - 0.5) > 0.49 ? 1 : 0) }).trees, 0);
+});
+test("The loss is the same in both directions", () => {
+  const ground = (t) => 30 * Math.sin(9 * t) + 20 * t,
+    trees = (t) => (Math.sin(60 * t) > 0 ? 12 : 0),
+    out = loss({ d: 7000, a: 8, b: 25, ground, trees }),
+    back = loss({
+      d: 7000,
+      a: 25,
+      b: 8,
+      ground: (t) => ground(1 - t),
+      trees: (t) => trees(1 - t),
+    });
+  near(out.solid, back.solid, 1e-3);
+  near(out.trees, back.trees, 0.05);
+});
