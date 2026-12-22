@@ -1,5 +1,5 @@
-import { R } from "./rf.mjs?v=grid-1m";
-import { mercator, unproject } from "./terrain.mjs?v=grid-1m";
+import { R } from "./rf.mjs?v=long-coverage";
+import { mercator, unproject } from "./terrain.mjs?v=long-coverage";
 
 const CIRCLE = 1.2, // outer circle radius relative to the inner semi-major axis
   CHUNK = 64,

@@ -1,7 +1,7 @@
-import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=grid-1m";
-import { decodeBuildings } from "./mvt.mjs?v=grid-1m";
-import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=grid-1m";
-import { TileStore } from "./tiles.mjs?v=grid-1m";
+import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=long-coverage";
+import { decodeBuildings } from "./mvt.mjs?v=long-coverage";
+import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=long-coverage";
+import { TileStore } from "./tiles.mjs?v=long-coverage";
 
 export const BUILDING_Z = 14,
   CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile
