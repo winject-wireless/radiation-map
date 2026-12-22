@@ -6,9 +6,10 @@ import {
   R,
   C,
   knifeLoss,
-} from "./rf.mjs?v=stations-2";
-import { mercator } from "./terrain.mjs?v=review-1";
-import { obstructionSampler } from "./obstacles.mjs?v=review-1";
+} from "./rf.mjs?v=smart-1";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=smart-1";
+import { mercator, unproject } from "./terrain.mjs?v=smart-1";
+import { obstructionSampler } from "./obstacles.mjs?v=smart-1";
 
 // Each invocation reduces a terrain profile to its worst normalized obstruction.
 // Frequencies and EIRP budgets stay in the shared CPU model.
@@ -105,58 +106,60 @@ export function reduceCPU(samples, rays) {
   }
   return result;
 }
-// ground(u, v) returns elevation at a Web Mercator position, NaN when missing.
-export async function calculate(config, ground, gpu, progress) {
-  const { num, a, b, bounds, radius, step, metric, opts } = config;
-  const { w, east, n, s } = bounds;
-  const values = new Float32Array(num * num).fill(NaN);
-  const outgoing = new Float32Array(values.length).fill(NaN);
-  const incoming = new Float32Array(values.length).fill(NaN);
+const BATCH = 4096,
+  MAX_SEGMENTS = 4096, // same limit as the point link profile
+  MAX_SAMPLES = 2 ** 22;
+// Calculates both directions from origin a to candidate radio b at each position.
+// positions holds Web Mercator u, v pairs. ground(u, v) returns elevation there, NaN when
+// missing. onBatch(start, { state, outgoing, incoming, loss }, engine) receives consecutive
+// results. States are defined in coverage-map.mjs.
+export async function calculate(config, ground, gpu, onBatch) {
+  const { a, b, positions, step, opts, layers } = config;
   const start0 = mercator(a);
   const h0 = ground(start0.u, start0.v);
   if (!Number.isFinite(h0)) throw Error("Elevation unavailable at origin");
   if (altitude(a, h0) < h0) throw Error("Origin below terrain");
-  let invalid = 0,
-    valid = 0;
-  const obstacle = config.layers ? obstructionSampler(config.layers) : null;
-  const batch = 4096;
-  const samples = new Float32Array(batch * Math.ceil(radius / step));
-  const rays = new Float64Array(batch * 8);
+  const obstacle = layers ? obstructionSampler(layers) : null;
+  const total = positions.length / 2;
+  const samples = new Float32Array(MAX_SAMPLES);
+  const rays = new Float64Array(BATCH * 8);
   if (opts.model !== "terrain") gpu = null;
-  for (let first = 0; first < values.length; first += batch) {
-    const cells = [];
+  for (let i = 0; i < total; ) {
+    const first = i,
+      cells = [],
+      blocked = [];
     let count = 0;
-    const end = Math.min(first + batch, values.length);
-    for (let i = first; i < end; i++) {
-      let p = {
-        ...b,
-        lat: n - ((Math.floor(i / num) + 0.5) * (n - s)) / num,
-        lon: w + (((i % num) + 0.5) * (east - w)) / num,
-      };
-      const d = distance(a, p);
-      if (d > radius || d < 1) continue;
-      const target = mercator(p);
-      const h = ground(target.u, target.v);
-      if (!Number.isFinite(h) || altitude(p, h) < h) {
-        invalid++;
+    for (; i < total && i - first < BATCH; i++) {
+      const u1 = positions[2 * i],
+        v1 = positions[2 * i + 1],
+        p = { ...b, ...unproject(u1, v1) },
+        d = distance(a, p);
+      const segments =
+        opts.model === "terrain"
+          ? Math.max(1, Math.min(MAX_SEGMENTS, Math.ceil(d / step)))
+          : 1;
+      if (count + segments > MAX_SAMPLES) break;
+      if (d < 1) continue;
+      const h = ground(u1, v1);
+      if (!Number.isFinite(h)) continue;
+      if (altitude(p, h) < h) {
+        blocked.push(i - first);
         continue;
       }
-      const segments = opts.model === "terrain" ? Math.ceil(d / step) : 1;
       const start = count;
-      // Points are evenly spaced in latitude. A quadratic through the exact Mercator
-      // rows of both ends and the middle stays within 5 mm over a 12 km radius.
-      const bend =
-        4 * mercator(interpolate(a, p, 0.5)).v - 2 * (start0.v + target.v);
+      if (obstacle) obstacle.missed = false;
+      // Points are evenly spaced in latitude. A quadratic through the exact Mercator rows
+      // of both ends and the middle stays within 5 mm over 12 km and about 1 m over 70 km.
+      const bend = 4 * mercator(interpolate(a, p, 0.5)).v - 2 * (start0.v + v1);
       for (let j = 1; j < segments; j++) {
         const t = j / segments,
-          u = start0.u + (target.u - start0.u) * t,
-          v = start0.v + (target.v - start0.v) * t + bend * t * (1 - t);
+          u = start0.u + (u1 - start0.u) * t,
+          v = start0.v + (v1 - start0.v) * t + bend * t * (1 - t);
         const height = ground(u, v) + (obstacle ? Math.abs(obstacle(u, v)) : 0);
         if (!Number.isFinite(height)) break;
         samples[count++] = height;
       }
       if (count - start !== segments - 1) {
-        invalid++;
         count = start;
         continue;
       }
@@ -173,7 +176,7 @@ export async function calculate(config, ground, gpu, progress) {
         ],
         cells.length * 8,
       );
-      cells.push({ i, p, h, d });
+      cells.push({ i: i - first, p, h, d, missed: !!obstacle?.missed });
     }
     const packed = rays.subarray(0, cells.length * 8),
       heights = samples.subarray(0, count);
@@ -186,7 +189,13 @@ export async function calculate(config, ground, gpu, progress) {
       }
     }
     peaks ??= reduceCPU(heights, packed);
-    cells.forEach(({ i, p, h, d }, j) => {
+    const size = i - first,
+      state = new Uint8Array(size).fill(MISSING),
+      outgoing = new Float32Array(size).fill(NaN),
+      incoming = new Float32Array(size).fill(NaN),
+      loss = new Float32Array(size).fill(NaN);
+    for (const i of blocked) state[i] = BLOCKED;
+    cells.forEach(({ i, p, h, d, missed }, j) => {
       const { ab, ba } = link(
         [
           { h: h0, d: 0 },
@@ -198,26 +207,15 @@ export async function calculate(config, ground, gpu, progress) {
       );
       const da = knifeLoss(peaks[j] * Math.sqrt(ab.frequency / C)),
         db = knifeLoss(peaks[j] * Math.sqrt(ba.frequency / C));
+      state[i] = missed ? INCOMPLETE : VALID;
       outgoing[i] = ab.rx - da;
       incoming[i] = ba.rx - db;
-      values[i] =
-        metric === "loss"
-          ? ab.loss + da
-          : metric === "out"
-            ? ab.rx - da
-            : metric === "in"
-              ? ba.rx - db
-              : Math.min(ab.margin - da, ba.margin - db);
-      valid++;
+      loss[i] = ab.loss + da;
     });
-    progress(end / values.length, gpu ? "WebGPU + CPU" : "CPU");
+    onBatch(
+      first,
+      { state, outgoing, incoming, loss },
+      gpu ? "WebGPU + CPU" : "CPU",
+    );
   }
-  return {
-    values,
-    outgoing,
-    incoming,
-    valid,
-    invalid,
-    engine: gpu ? "WebGPU + CPU" : "CPU",
-  };
 }

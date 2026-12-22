@@ -1,6 +1,6 @@
-import { mercator, tileFinder, tilePosition } from "./terrain.mjs?v=review-1";
-import { decodeBuildings } from "./mvt.mjs?v=review-1";
-import { TileStore } from "./tiles.mjs?v=review-1";
+import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=smart-1";
+import { decodeBuildings } from "./mvt.mjs?v=smart-1";
+import { TileStore } from "./tiles.mjs?v=smart-1";
 
 export const BUILDING_Z = 14,
   CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile
@@ -103,17 +103,23 @@ const treeHeight = (tile, x, y) =>
   tile[Math.floor(y * CANOPY_SIZE) * CANOPY_SIZE + Math.floor(x * CANOPY_SIZE)];
 // Returns (u, v) => surface height above ground. layers: { buildings, trees, canopy }.
 // buildings and trees map "x/y" to tiles, canopy is an imported raster that
-// replaces the tree tiles inside its window.
-export function obstructionSampler({ buildings, trees, canopy }) {
-  const findRoof = buildings?.size ? tileFinder(buildings, BUILDING_Z) : null,
-    findTree = trees?.size ? tileFinder(trees, CANOPY_Z) : null;
-  return (u, v) => {
+// replaces the tree tiles inside its window. absent lists tiles that are not loaded:
+// reading one of them sets .missed on the sampler.
+export function obstructionSampler({ buildings, trees, canopy, absent }) {
+  const miss = () => (sampler.missed = true);
+  const finder = (tiles, z, gone) =>
+    tiles?.size || gone?.size ? tileFinder(tiles, z, gone, miss) : null;
+  const findRoof = finder(buildings, BUILDING_Z, absent?.buildings),
+    findTree = finder(trees, CANOPY_Z, absent?.trees);
+  const sampler = (u, v) => {
     const roof = findRoof ? findRoof(u, v, roofHeight, 0) : 0;
     let tree = canopy ? importedHeight(u, v, canopy) : NaN;
     if (Number.isNaN(tree)) tree = findTree ? findTree(u, v, treeHeight, 0) : 0;
     if (roof === 0 && tree === 0) return 0;
     return roof >= tree ? roof : -tree; // sign identifies the visible surface in the profile
   };
+  sampler.missed = false;
+  return sampler;
 }
 
 let buildingUrl;
@@ -204,14 +210,6 @@ function pathTiles(points, z) {
   }
   return [...found.values()];
 }
-function boxTiles({ w, s, east, n }, z) {
-  const a = tilePosition({ lat: n, lon: w }, z),
-    b = tilePosition({ lat: s, lon: east }, z),
-    out = [];
-  for (let x = Math.floor(a.x); x <= Math.floor(b.x); x++)
-    for (let y = Math.floor(a.y); y <= Math.floor(b.y); y++) out.push([x, y]);
-  return out;
-}
 // Buildings and tree canopy for the model, loaded on demand around paths and areas.
 export class Obstacles {
   constructor(stores) {
@@ -226,13 +224,17 @@ export class Obstacles {
     return this.use.buildings || this.use.trees;
   }
   // Layers available now, tiles still to load, and names of layers that failed.
+  // ready lists the known tiles as "layer/x/y".
   select(addresses, corners) {
-    const layers = {},
+    const layers = { absent: {} },
+      ready = new Set(),
       wanted = [],
       failed = [];
     const add = (name, z, label) => {
       const found = this.stores[name].select(z, addresses(z));
       layers[name] = found.tiles;
+      layers.absent[name] = found.absent;
+      for (const key of found.ready) ready.add(name + "/" + key);
       wanted.push(...found.wanted);
       if (found.failed) failed.push(label);
     };
@@ -243,7 +245,7 @@ export class Obstacles {
       if (!this.canopy || corners.some((p) => !this.importCovers(p)))
         add("trees", CANOPY_Z, "canopy");
     }
-    return { layers, wanted, failed };
+    return { layers, wanted, failed, ready };
   }
   // Canopy height for the map readout, from the sharpest tile already loaded.
   treeHeightAt(p) {
@@ -267,13 +269,12 @@ export class Obstacles {
   path(points) {
     return this.select((z) => pathTiles(points, z), [points[0], points.at(-1)]);
   }
-  area(b) {
+  // shape comes from coverageShape().
+  area(shape) {
+    const { u0, u1, v0, v1 } = shape.outer;
     return this.select(
-      (z) => boxTiles(b, z),
-      [
-        { lon: b.w, lat: b.s },
-        { lon: b.east, lat: b.n },
-      ],
+      (z) => shape.tiles(z),
+      [unproject(u0, v0), unproject(u1, v1)],
     );
   }
   // Failures are remembered by the stores and reported by the next select().

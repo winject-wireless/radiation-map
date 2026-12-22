@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fspl,link,profilePoints,knifeLoss,distance} from '../src/rf.mjs';
+import {R,bearing,deg,fspl,link,profilePoints,knifeLoss,distance} from '../src/rf.mjs';
 import {tilePosition,decodeElevation} from '../src/terrain.mjs';
 const a={lat:9.65,lon:123.85,agl:30,eirp:31,freq:915,sensitivity:-120};
 const b={...a,lon:123.9,eirp:21};
@@ -12,3 +12,34 @@ test('missing data is not replaced by zero',()=>assert.equal(link(profile.map((x
 test('terrain decoding and coordinates',()=>{assert.equal(decodeElevation(128,0,0),0);assert.equal(decodeElevation(127,255,128),-.5);assert.equal(tilePosition({lat:0,lon:0}).x,2048);assert.equal(tilePosition({lat:0,lon:0}).y,2048)});
 test('knife edge boundary and distance',()=>{assert.equal(knifeLoss(-1),0);assert.ok(Math.abs(knifeLoss(0)-6.03)<.1);assert.ok(distance(a,b)>5000)});
 test('EIRP maps directly to received power with zero receive gain',()=>{const q=link(profile,{...a,eirp:40},b,{model:'free'});assert.ok(Math.abs(q.ab.rx-(40-q.ab.loss))<1e-9)});
+test("Aiming angles include Earth curvature and give zero beam loss", () => {
+  const from = { lat: 0, lon: 0, agl: 20, eirp: 30, freq: 915, sensitivity: -120 },
+    to = { ...from, lon: 0.9, agl: 520 },
+    d = distance(from, to),
+    k = 4 / 3,
+    flat = [
+      { h: 0, d: 0 },
+      { h: 0, d },
+    ];
+  const { ab, ba } = link(flat, from, to, { k });
+  assert.equal(Math.round(bearing(from, to)), 90);
+  assert.equal(Math.round(bearing(to, from)), 270);
+  // 500 m over 100 km rises 0.286 degrees, curvature takes off 0.338.
+  assert.ok(Math.abs(ab.elevation + 0.051) < 0.002);
+  assert.ok(Math.abs(ba.elevation + 0.624) < 0.002);
+  // Both ends together look down by the angle between their verticals.
+  assert.ok(Math.abs(ab.elevation + ba.elevation + deg(d / (k * R))) < 1e-9);
+  const aimed = (s, other, el) => ({
+    ...s,
+    beam: 2,
+    azimuth: bearing(s, other),
+    tilt: el,
+  });
+  const beams = link(
+    flat,
+    aimed(from, to, ab.elevation),
+    aimed(to, from, ba.elevation),
+    { k },
+  );
+  assert.ok(beams.ab.pattern < 1e-9 && beams.ba.pattern < 1e-9);
+});

@@ -46,23 +46,32 @@ export class TileStore {
     this.tiles.set(key, data);
     return data;
   }
-  // Splits tile addresses into data ready now, tiles worth requesting and tiles
-  // that are unavailable: recently failed, or part of a job that is too large.
+  // Splits tile addresses, most important first, into data ready now, tiles worth
+  // requesting and tiles that are unavailable: recently failed, or beyond the job limit.
+  // ready and absent list the "x/y" keys that are known and not known yet.
   select(z, addresses) {
     const tiles = new Map(),
-      wanted = [];
+      wanted = [],
+      ready = new Set(),
+      absent = new Set();
     let failed = 0;
-    if (addresses.length > this.jobMax)
-      return { tiles, wanted, failed: addresses.length };
-    for (const [x, y] of addresses) {
-      const key = z + "/" + x + "/" + y;
-      if (this.tiles.has(key)) {
+    addresses.forEach(([x, y], i) => {
+      const place = x + "/" + y,
+        key = z + "/" + place;
+      if (i < this.jobMax && this.tiles.has(key)) {
         const data = this.touch(key);
-        if (data) tiles.set(x + "/" + y, data);
-      } else if (Date.now() - (this.failures.get(key) ?? -Infinity) < this.retryMs)
+        if (data) tiles.set(place, data);
+        ready.add(place);
+        return;
+      }
+      absent.add(place);
+      if (
+        i >= this.jobMax ||
+        Date.now() - (this.failures.get(key) ?? -Infinity) < this.retryMs
+      )
         failed++;
       else wanted.push({ key, store: this, z, x, y });
-    }
-    return { tiles, wanted, failed };
+    });
+    return { tiles, wanted, failed, ready, absent };
   }
 }
