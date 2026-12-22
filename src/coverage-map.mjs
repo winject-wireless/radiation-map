@@ -1,0 +1,248 @@
+import { R } from "./rf.mjs?v=stations-2";
+import { mercator, unproject } from "./terrain.mjs?v=smart-1";
+
+const CIRCLE = 1.2, // outer circle radius relative to the inner semi-major axis
+  CHUNK = 64,
+  EARTH = 2 * Math.PI * R;
+// Cell states. INCOMPLETE has a value, but its path crossed missing obstacle tiles.
+export const VALID = 1,
+  INCOMPLETE = 2,
+  BLOCKED = 3, // candidate antenna below terrain
+  MISSING = 4; // no elevation data, tried again by the next run
+
+// Cell sizes from the finest to the coarsest grid in equal ratios, as whole multiples of
+// the finest so that cells line up: 90 m to 360 m in 3 levels gives [1, 2, 4]. Levels
+// that round to the same multiple are merged, a single level uses the finest grid.
+export function gridLevels(finest, coarsest, count) {
+  const ratio = Math.max(1, coarsest / finest),
+    last = Math.max(1, count - 1);
+  return [
+    ...new Set(
+      Array.from({ length: count }, (_, i) => Math.round(ratio ** (i / last))),
+    ),
+  ];
+}
+// Quality of a cell size, percent of the finest grid.
+export const quality = (scale) => Math.round(100 / scale);
+
+// Zones around a link, one per quality level. The best level fills an ellipse with origin
+// and candidate in its foci and `radius` metres as semi-minor axis. The lowest fills a
+// circle around the ellipse center. Levels between them grow in equal ratios. A single
+// level has the ellipse only. The origin is inside every zone and all zones are convex,
+// so a path from the origin to a cell never leaves the zone of that cell.
+export function coverageShape(origin, candidate, radius, scales) {
+  const p = mercator(origin),
+    q = mercator(candidate),
+    uc = (p.u + q.u) / 2,
+    vc = (p.v + q.v) / 2,
+    metres = EARTH / Math.cosh(Math.PI * (1 - 2 * vc)), // per Mercator unit at the center
+    dx = (q.u - p.u) * metres,
+    dy = (q.v - p.v) * metres,
+    focal = Math.hypot(dx, dy) / 2,
+    cos = focal ? dx / (2 * focal) : 1,
+    sin = focal ? dy / (2 * focal) : 0,
+    a = Math.hypot(focal, radius),
+    circle = CIRCLE * a,
+    last = scales.length - 1,
+    zones = scales.map((scale, i) => ({
+      scale,
+      a: a * (circle / a) ** (last && i / last),
+      b: radius * (circle / radius) ** (last && i / last),
+    }));
+  // Squared elliptical distance: 1 on the border of the zone.
+  const reach = (level, u, v) => {
+    const x = (u - uc) * metres,
+      y = (v - vc) * metres;
+    return (
+      ((x * cos + y * sin) / zones[level].a) ** 2 +
+      ((y * cos - x * sin) / zones[level].b) ** 2
+    );
+  };
+  const box = (level) => {
+    const { a, b } = zones[level],
+      du = Math.hypot(a * cos, b * sin) / metres,
+      dv = Math.hypot(a * sin, b * cos) / metres;
+    return { u0: uc - du, u1: uc + du, v0: vc - dv, v1: vc + dv };
+  };
+  return {
+    zones,
+    box,
+    outer: box(last),
+    // Approximate number of cells for a finest grid in metres.
+    cells: (grid) =>
+      zones.reduce((sum, z) => sum + (Math.PI * z.a * z.b) / (grid * z.scale) ** 2, 0),
+    inside: (level, u, v) => reach(level, u, v) <= 1,
+    // Map tiles touching the outer zone, those closest to the inner ellipse first, so a
+    // tile limit costs the outer area before the link itself.
+    tiles(z) {
+      const n = 2 ** z,
+        { u0, u1, v0, v1 } = box(last),
+        found = [],
+        within = (value, low) => Math.max(low, Math.min(low + 1, value));
+      for (let x = Math.floor(u0 * n); x <= Math.floor(u1 * n); x++)
+        for (let y = Math.floor(v0 * n); y <= Math.floor(v1 * n); y++) {
+          let near = Infinity,
+            touches =
+              reach(last, within(uc * n, x) / n, within(vc * n, y) / n) <= 1;
+          for (let i = 0; i <= 8; i++)
+            for (let j = 0; j <= 8; j++) {
+              const u = (x + i / 8) / n,
+                v = (y + j / 8) / n;
+              near = Math.min(near, reach(0, u, v));
+              touches ||= reach(last, u, v) <= 1.1;
+            }
+          if (touches) found.push({ near, tile: [x, y] });
+        }
+      return found.sort((s, t) => s.near - t.near).map((f) => f.tile);
+    },
+  };
+}
+
+// Coverage of one origin, kept while the candidate moves. Each cell size has its own
+// sparse grid on a Mercator lattice anchored at the origin, so results of different runs
+// line up. Finer cells are drawn over coarser ones.
+export class CoverageMap {
+  constructor(origin, grid) {
+    const { u, v } = mercator(origin);
+    this.u = u;
+    this.v = v;
+    this.cell = (grid * Math.cosh(Math.PI * (1 - 2 * v))) / EARTH;
+    this.levels = new Map(); // cell size in grid multiples -> chunks
+    this.absent = new Set(); // obstacle tiles missing in earlier runs
+    this.extent = null; // [west, north, east, south] in finest cells
+  }
+  chunk(scale, x, y, create) {
+    const key = Math.floor(x / CHUNK) + "/" + Math.floor(y / CHUNK);
+    if (create && !this.levels.has(scale)) this.levels.set(scale, new Map());
+    const chunks = this.levels.get(scale);
+    let chunk = chunks?.get(key);
+    if (!chunk && create) {
+      const size = CHUNK * CHUNK;
+      chunk = {
+        x: Math.floor(x / CHUNK) * CHUNK,
+        y: Math.floor(y / CHUNK) * CHUNK,
+        state: new Uint8Array(size),
+        outgoing: new Float32Array(size),
+        incoming: new Float32Array(size),
+        loss: new Float32Array(size),
+      };
+      chunks.set(key, chunk);
+    }
+    return chunk;
+  }
+  // Cell sizes present, finest first.
+  scales() {
+    return [...this.levels.keys()].sort((a, b) => a - b);
+  }
+  // True when a cell is known at its own size, or finer cells cover all of it.
+  has(scale, x, y, retry, scales = this.scales()) {
+    const chunk = this.chunk(scale, x, y),
+      state = chunk ? chunk.state[(y - chunk.y) * CHUNK + x - chunk.x] : 0;
+    if (state === VALID || state === BLOCKED || (state === INCOMPLETE && !retry))
+      return true;
+    const finer = scales.filter((s) => s < scale);
+    if (!finer.length) return false;
+    const next = finer.at(-1),
+      ratio = scale / next;
+    for (let i = Math.floor(x * ratio); i < (x + 1) * ratio; i++)
+      for (let j = Math.floor(y * ratio); j < (y + 1) * ratio; j++)
+        if (!this.has(next, i, j, retry, finer)) return false;
+    return true;
+  }
+  // Cells of the shape whose quality can improve, the lowest level first as a preview.
+  // retry also repeats cells that were calculated without all obstacle tiles.
+  plan(shape, retry = false) {
+    const passes = [],
+      last = shape.zones.length - 1,
+      known = this.scales();
+    for (let level = last; level >= 0; level--) {
+      const { scale } = shape.zones[level],
+        size = this.cell * scale,
+        half = size / 2,
+        { u0, u1, v0, v1 } = shape.box(level),
+        cells = [],
+        positions = [];
+      for (let y = Math.floor((v0 - this.v) / size); y <= (v1 - this.v) / size; y++)
+        for (let x = Math.floor((u0 - this.u) / size); x <= (u1 - this.u) / size; x++) {
+          const u = this.u + (x + 0.5) * size,
+            v = this.v + (y + 0.5) * size;
+          if (!shape.inside(level, u, v)) continue;
+          // A better pass follows for cells inside its zone. Only the quick preview overlaps.
+          if (
+            level > 0 &&
+            level < last &&
+            shape.inside(level - 1, u - half, v - half) &&
+            shape.inside(level - 1, u + half, v - half) &&
+            shape.inside(level - 1, u - half, v + half) &&
+            shape.inside(level - 1, u + half, v + half)
+          )
+            continue;
+          if (this.has(scale, x, y, retry, known)) continue;
+          cells.push(x, y);
+          positions.push(u, v);
+        }
+      if (cells.length)
+        passes.push({
+          scale,
+          cells: Int32Array.from(cells),
+          positions: Float64Array.from(positions),
+        });
+    }
+    return passes;
+  }
+  merge({ scale, cells }, start, { state, outgoing, incoming, loss }) {
+    this.extent ??= [Infinity, Infinity, -Infinity, -Infinity];
+    const e = this.extent;
+    for (let i = 0; i < state.length; i++) {
+      const x = cells[2 * (start + i)],
+        y = cells[2 * (start + i) + 1],
+        chunk = this.chunk(scale, x, y, true),
+        k = (y - chunk.y) * CHUNK + x - chunk.x;
+      // Missing terrain never replaces an earlier result.
+      if (state[i] === MISSING && chunk.state[k]) continue;
+      chunk.state[k] = state[i];
+      chunk.outgoing[k] = outgoing[i];
+      chunk.incoming[k] = incoming[i];
+      chunk.loss[k] = loss[i];
+      e[0] = Math.min(e[0], x * scale);
+      e[1] = Math.min(e[1], y * scale);
+      e[2] = Math.max(e[2], (x + 1) * scale);
+      e[3] = Math.max(e[3], (y + 1) * scale);
+    }
+  }
+  // Draws the best quality known at each place. color(chunk, index, scale) returns a
+  // packed pixel, 0 for transparent.
+  render(color, limit = 4096) {
+    if (!this.extent) return null;
+    const [west, north, east, south] = this.extent,
+      step = Math.max(1, Math.ceil(Math.max(east - west, south - north) / limit)),
+      width = Math.ceil((east - west) / step),
+      height = Math.ceil((south - north) / step),
+      pixels = new Uint32Array(width * height);
+    for (const scale of this.scales().reverse())
+      for (const chunk of this.levels.get(scale).values())
+        for (let k = 0; k < chunk.state.length; k++) {
+          const state = chunk.state[k];
+          if (!state || state === MISSING) continue;
+          const pixel = state === BLOCKED ? 0 : color(chunk, k, scale),
+            x = ((chunk.x + (k % CHUNK)) * scale - west) / step,
+            y = ((chunk.y + Math.floor(k / CHUNK)) * scale - north) / step,
+            x0 = Math.floor(x),
+            x1 = Math.max(x0 + 1, Math.floor(x + scale / step));
+          const y1 = Math.max(Math.floor(y) + 1, Math.floor(y + scale / step));
+          for (let row = Math.floor(y); row < y1 && row < height; row++)
+            pixels.fill(pixel, row * width + x0, row * width + Math.min(x1, width));
+        }
+    const nw = unproject(this.u + west * this.cell, this.v + north * this.cell),
+      se = unproject(
+        this.u + (west + width * step) * this.cell,
+        this.v + (north + height * step) * this.cell,
+      );
+    return {
+      pixels,
+      width,
+      height,
+      bounds: { w: nw.lon, n: nw.lat, east: se.lon, s: se.lat },
+    };
+  }
+}

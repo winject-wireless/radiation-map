@@ -8,13 +8,16 @@ export function mercator(p){
  const lat=clamp(p.lat,-85.05112878,85.05112878);
  return {u:((p.lon+540)%360)/360,v:(1-Math.asinh(Math.tan(rad(lat)))/Math.PI)/2};
 }
+export function unproject(u,v){return {lat:Math.atan(Math.sinh(Math.PI*(1-2*v)))*180/Math.PI,lon:u*360-180}}
 export function tilePosition(p,z=Z){const {u,v}=mercator(p),n=2**z;return {x:u*n,y:v*n}}
 // Finds the tile holding u, v. Remembers the last one, which makes walking along a path cheap.
-export function tileFinder(tiles,z){
- const n=2**z;let lastX=-1,lastY=-1,tile;
+// onAbsent runs for positions in tiles listed in absent, a set of "x/y".
+export function tileFinder(tiles,z,absent,onAbsent){
+ const n=2**z;let lastX=-1,lastY=-1,tile,gone=false;
  return (u,v,use,missing)=>{
   const x=u*n,y=v*n,ix=Math.floor(x),iy=Math.floor(y);
-  if(ix!==lastX||iy!==lastY){lastX=ix;lastY=iy;tile=tiles.get(ix+'/'+iy)}
+  if(ix!==lastX||iy!==lastY){lastX=ix;lastY=iy;const key=ix+'/'+iy;tile=tiles.get(key);gone=!tile&&!!absent?.has(key)}
+  if(gone)onAbsent();
   return tile?use(tile,x-ix,y-iy):missing;
  };
 }
@@ -39,13 +42,13 @@ export class Terrain{
    this.tiles.set(key,dem);while(this.tiles.size>MAX)this.tiles.delete(this.tiles.keys().next().value);return dem;
   }catch{return null}finally{this.pending.delete(key)}})();this.pending.set(key,p);return p
  }
+ // Loads [x, y] tiles, most important first: a job gets at most JOB_MAX, the rest reads as missing.
  // Returns the loaded tiles. Pass them to terrainSampler(): the shared cache may evict them for another job.
  async collect(entries){
-  if(entries.length>JOB_MAX)throw Error('Area needs '+entries.length+' terrain tiles (limit '+JOB_MAX+'). Reduce the radius.');
   const tiles=new Map();
+  entries=entries.slice(0,JOB_MAX);
   for(let i=0;i<entries.length;i+=6)await Promise.all(entries.slice(i,i+6).map(async([x,y])=>{const data=await this.load(x,y);if(data)tiles.set(x+'/'+y,data)}));
   return tiles;
  }
  async prepare(points){const needed=new Map();for(const p of points){let {x,y}=tilePosition(p);let ix=Math.floor(x),iy=Math.floor(y);needed.set(ix+'/'+iy,[ix,iy])}return this.collect([...needed.values()])}
- async prepareBox(w,s,e,n){let a=tilePosition({lat:n,lon:w}),b=tilePosition({lat:s,lon:e});if(b.x<a.x)throw Error('Antimeridian coverage not supported in this preview');let pts=[];for(let x=Math.floor(a.x);x<=Math.floor(b.x);x++)for(let y=Math.floor(a.y);y<=Math.floor(b.y);y++)pts.push([x,y]);return this.collect(pts)}
 }

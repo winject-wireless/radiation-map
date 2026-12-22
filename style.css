@@ -904,3 +904,4 @@ button:hover {
 #treeProgress:empty {display:none}
 #treeProgress {color:#ffcf83}
 .station .remove {margin-top:8px;padding:5px 10px;font-size:12px}
+.fieldrow:has(#gridMin) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}

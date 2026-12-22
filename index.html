@@ -10,7 +10,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=review-1" />
+    <link rel="stylesheet" href="./style.css?v=smart-1" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -19,7 +19,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=review-1"></script>
+    <script type="module" src="./src/app.mjs?v=smart-1"></script>
   </head>
   <body>
     <header>
@@ -73,29 +73,27 @@
               <option value="out">Origin → candidate RSSI</option>
               <option value="in">Candidate → origin RSSI</option>
               <option value="loss">Path loss (origin frequency)</option>
+              <option value="quality">Coverage quality</option>
             </select></label
           >
           <div class="fieldrow">
             <label
-              >Radius (km)<input autocomplete="off"
+              title="Half the width of the ellipse with origin and candidate in its foci">Radius (km)<input autocomplete="off"
                 id="radius"
                 type="number"
                 min=".25"
                 max="12"
                 step=".25"
                 value="3" /></label
+            ><label title="Coverage zones: the ellipse around the link, then wider ones up to the outer circle"
+              >Levels<input autocomplete="off" id="levels" type="number" min="1" max="6" step="1" value="3" /></label>
+            <label
+              >Finest grid (m)<input autocomplete="off" id="gridMin" type="number" min="10" max="1000" step="10" value="90" /></label
             ><label
-              >Grid (m)<select autocomplete="off" id="grid">
-                <option value="10">10</option>
-                <option value="20">20</option>
-                <option value="30">30</option>
-                <option value="60">60</option>
-                <option value="90" selected>90</option>
-                <option value="150">150</option>
-                <option value="300">300</option>
-              </select></label
-            >
+              >Coarsest grid (m)<input autocomplete="off" id="gridMax" type="number" min="10" max="5000" step="10" value="360" /></label>
           </div>
+          <small id="gridHint" class="hint"></small>
+
 
           <div id="rssiScale" hidden><div class="fieldrow"><label>Min RSSI (dBm)<input autocomplete="off" id="rssiMin" type="number" value="-100"></label><label>Max RSSI (dBm)<input autocomplete="off" id="rssiMax" type="number" value="-40"></label></div><label>Hide below (dBm)<input autocomplete="off" id="rssiThreshold" type="number" placeholder="No threshold"></label><span id="scaleError" hidden>Minimum must be below maximum.</span></div>
           <div class="buttons">

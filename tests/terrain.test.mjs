@@ -21,6 +21,14 @@ function stub() {
   };
   return terrain;
 }
+function boxTiles(w, s, e, n) {
+  const a = tilePosition({ lat: n, lon: w }),
+    b = tilePosition({ lat: s, lon: e }),
+    tiles = [];
+  for (let x = Math.floor(a.x); x <= b.x; x++)
+    for (let y = Math.floor(a.y); y <= b.y; y++) tiles.push([x, y]);
+  return tiles;
+}
 test("Concurrent terrain jobs keep their tiles when the shared cache evicts them", async () => {
   const terrain = stub();
   const path = Array.from({ length: 400 }, (_, i) => ({
@@ -29,7 +37,7 @@ test("Concurrent terrain jobs keep their tiles when the shared cache evicts them
   }));
   const [link, area] = await Promise.all([
     terrain.prepare(path),
-    terrain.prepareBox(9.78, 59.89, 10.22, 60.11),
+    terrain.collect(boxTiles(9.78, 59.89, 10.22, 60.11)),
   ]);
   assert.ok(link.size + area.size > 48 && terrain.tiles.size <= 48);
   for (const [points, tiles] of [
@@ -43,12 +51,12 @@ test("Concurrent terrain jobs keep their tiles when the shared cache evicts them
       assert.equal(terrainSampler(tiles)(u, v), expected);
     }
 });
-test("A 12 km radius works at 68 degrees and huge areas are refused", async () => {
-  const box = (lat, km) => {
-    const dy = km / 111.195,
-      dx = dy / Math.cos((lat * Math.PI) / 180);
-    return [20 - dx, lat - dy, 20 + dx, lat + dy];
-  };
-  assert.ok((await stub().prepareBox(...box(68, 12))).size > 48);
-  await assert.rejects(stub().prepareBox(...box(80, 12)), /Reduce the radius/);
+test("A job loads the most important tiles and leaves out the rest", async () => {
+  const tiles = boxTiles(18, 67, 22, 69);
+  assert.ok(tiles.length > 128);
+  const loaded = await stub().collect(tiles);
+  assert.deepEqual(
+    [...loaded.keys()].sort(),
+    tiles.slice(0, 128).map((t) => t.join("/")).sort(),
+  );
 });
