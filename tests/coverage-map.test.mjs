@@ -123,6 +123,43 @@ test("Every place in a zone gets at least the quality of that zone", () => {
       if (level >= 0) assert.ok(best(u + x, v + y) <= scales[level]);
     }
 });
+test("Cells under a finer level are never calculated, without gaps between levels", () => {
+  // Levels of 2 and 3, or 3 and 5, do not line up with each other.
+  for (const sizes of [scales, [1, 4], [1, 2, 3], [1, 2, 3, 5]]) {
+    const map = new CoverageMap(origin, 90),
+      shape = coverageShape(origin, north, 2000, sizes),
+      fine = new Set(), // finest cells covered by the levels finer than the current one
+      passes = map.plan(shape).reverse();
+    assert.deepEqual(passes.map((p) => p.scale), sizes);
+    let planned = 0;
+    for (const { scale, cells } of passes) {
+      const own = [];
+      planned += cells.length / 2;
+      for (let i = 0; i < cells.length; i += 2) {
+        let visible = false;
+        for (let x = 0; x < scale; x++)
+          for (let y = 0; y < scale; y++) {
+            const key = cells[i] * scale + x + "/" + (cells[i + 1] * scale + y);
+            visible ||= !fine.has(key);
+            own.push(key);
+          }
+        assert.ok(visible, "hidden cell of size " + scale);
+      }
+      for (const key of own) fine.add(key);
+    }
+    assert.ok(Math.abs(planned / shape.cells(90) - 1) < 0.1);
+    const { u0, u1, v0, v1 } = shape.outer,
+      last = sizes.length - 1,
+      size = sizes[last] * map.cell;
+    for (let y = Math.floor((v0 - map.v) / map.cell); y <= (v1 - map.v) / map.cell; y++)
+      for (let x = Math.floor((u0 - map.u) / map.cell); x <= (u1 - map.u) / map.cell; x++) {
+        // Places whose coarsest cell belongs to the shape must be covered by some level.
+        const u = map.u + (Math.floor(x / sizes[last]) + 0.5) * size,
+          v = map.v + (Math.floor(y / sizes[last]) + 0.5) * size;
+        if (shape.inside(last, u, v)) assert.ok(fine.has(x + "/" + y), "gap");
+      }
+  }
+});
 test("Moving the candidate keeps results and calculates only improvements", () => {
   const map = new CoverageMap(origin, 90),
     first = coverageShape(origin, east, 3000, scales),
