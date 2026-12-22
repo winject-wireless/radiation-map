@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fspl,link,profilePoints,knifeLoss,distance} from '../src/rf.mjs';
+import {tilePosition,decodeElevation} from '../src/terrain.mjs';
+const a={lat:9.65,lon:123.85,agl:30,power:30,freq:915,sensitivity:-120,cable:1,gain:2,pattern:'isotropic'};
+const b={...a,lon:123.9,power:20};
+const profile=profilePoints(a,b,30).map(p=>({...p,h:0}));
+test('free-space reference at 915 MHz, 5 km',()=>assert.ok(Math.abs(fspl(5000,915e6)-105.656)<.02));
+test('same-frequency reciprocal loss and asymmetric radio power',()=>{let q=link(profile,a,b,{model:'free'});assert.equal(q.ab.loss,q.ba.loss);assert.ok(Math.abs(q.ab.rx-q.ba.rx-10)<1e-9);assert.ok(Math.abs(q.ab.rx-(a.power+a.gain+b.gain-q.ab.loss-a.cable-b.cable))<1e-9)});
+test('obstacle increases diffraction loss',()=>{let p=profile.map((x,i)=>({...x,h:i===Math.floor(profile.length/2)?100:0}));let r=link(p,a,b,{model:'terrain'});assert.ok(r.ab.diff>10);assert.equal(r.ab.blocked,true);assert.equal(r.ab.loss,r.ba.loss)});
+test('missing data is not replaced by zero',()=>assert.equal(link(profile.map((x,i)=>({...x,h:i===2?NaN:0})),a,b),null));
+test('terrain decoding and coordinates',()=>{assert.equal(decodeElevation(128,0,0),0);assert.equal(decodeElevation(127,255,128),-.5);assert.equal(tilePosition({lat:0,lon:0}).x,2048);assert.equal(tilePosition({lat:0,lon:0}).y,2048)});
+test('knife edge boundary and distance',()=>{assert.equal(knifeLoss(-1),0);assert.ok(Math.abs(knifeLoss(0)-6.03)<.1);assert.ok(distance(a,b)>5000)});
+test('directional orientation changes gain',()=>{const dir={...a,pattern:'beam',yaw:90,pitch:0,beamwidth:40,gain:10};const forward=link(profile,dir,b,{model:'free'});const backward=link(profile,{...dir,yaw:270},b,{model:'free'});assert.ok(forward.ab.rx-backward.ab.rx>30)});

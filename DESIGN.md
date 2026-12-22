@@ -1,6 +1,6 @@
 # Radiation Map — initial technical design
 
-Status: proposed, not yet implemented.
+Status: implementation started. The initial static preview supports MapLibre/OpenFreeMap, Mapterhorn z12 terrain, contour rendering, two draggable radios, ideal gain/beam, free-space and approximate single-knife-edge propagation, terrain/Fresnel profiles, and CPU coverage. Remaining milestones and model validation requirements below are proposed.
 
 ## 1. Product goals
 

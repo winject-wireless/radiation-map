@@ -2,7 +2,7 @@
 
 **Interactive geographic RF propagation simulator for moving radios and ground-station planning.**
 
-Radiation Map is a planned browser-based companion to [Radiators](https://github.com/winject-wireless/radiators). It will predict received signal power at both ends of a radio link, visualize coverage over actual terrain, and compare candidate ground-station positions as a rover or drone moves.
+Radiation Map is a browser-based companion to [Radiators](https://github.com/winject-wireless/radiators). It will predict received signal power at both ends of a radio link, visualize coverage over actual terrain, and compare candidate ground-station positions as a rover or drone moves.
 
 ## Scope
 
@@ -16,7 +16,13 @@ Radiation Map is a planned browser-based companion to [Radiators](https://github
 
 ## Project status
 
-Design stage. No simulation engine or web application is implemented yet. The roadmap, architecture and validation requirements are in [DESIGN.md](DESIGN.md).
+**[Open Radiation Map](https://winject-wireless.github.io/radiation-map/)** · preview release.
+
+The initial static application includes a MapLibre map with OpenFreeMap basemaps, Mapterhorn relief, optional 3D terrain and elevation contours from global z12 DEM tiles. Draggable stations, AGL heights, ideal antenna gain/beam orientation, bidirectional free-space or single-knife-edge estimates, Fresnel profiles and CPU coverage grids are available. The maximum display zoom is 19; the global DEM used by the preview is capped at zoom 12, and its contours are derived from the existing elevation samples (not higher-resolution measurements). Contours appear at map zoom 11 and higher. Click a calculated coverage cell to move the opposite station.
+
+For local development, run `python -m http.server 8000` in the repository root and open http://localhost:8000/. Run `node --test tests/*.test.mjs` with Node.js 20 or newer. GitHub Pages publishes from main / root; the app has no build step.
+
+This is an initial model preview. Longley–Rice/ITU-R model integration, true measured/simulated spherical pattern import, GPU acceleration, offline PMTiles and live telemetry are still planned. The current link geometry uses a local-path approximation, with 1 m–120 km link limits and bounded area grids. Input frequency represents each radio's TX carrier, with the other radio assumed tuned appropriately. Missing terrain is shown as unavailable. The roadmap, architecture and validation requirements are in [DESIGN.md](DESIGN.md).
 
 ## Planned stack
 

@@ -1,6 +1,6 @@
 # Development instructions
 
-Read [DESIGN.md](DESIGN.md) and [README.md](README.md) before starting work. This repository is at the design stage; build the MVP in milestone order unless the maintainer explicitly changes the scope.
+Read [DESIGN.md](DESIGN.md) and [README.md](README.md) before starting work. This repository contains an initial static preview; continue the MVP in milestone order unless the maintainer explicitly changes the scope.
 
 - Preserve the core bidirectional model: both stations can transmit and receive, both positions can move, and either station can be the coverage origin.
 - Prefer a browser-first TypeScript implementation with worker-based CPU reference calculations. A CPU/WASM fallback is required even if WebGPU is added.
