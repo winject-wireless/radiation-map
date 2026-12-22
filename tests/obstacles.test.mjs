@@ -154,6 +154,11 @@ test("Canopy requests use the zoom 7 file and deep map tiles crop their ancestor
   const url = decodeURIComponent(canopyTileUrl(13, 6914, 3875));
   assert.match(url, /WebMercatorQuad\/13\/6914\/3875\.png\?tilesize=512&url=/);
   assert.match(url, /10m_p95\/chm\/1323300\.tif$/);
+  assert.ok(
+    url.startsWith(
+      "https://therooftoppri.nz/meta-vegetation-titiler/cog/tiles/WebMercatorQuad/",
+    ),
+  );
   const tile = new Uint8Array(512 * 512);
   tile[256 * 512 + 256] = 15; // first pixel of the south-east quarter
   const pixels = new Uint8ClampedArray(4 * 512 * 512);

@@ -143,7 +143,10 @@ async function fetchBuildings(z, x, y) {
 }
 // Meta / WRI CHMv2, 95th percentile canopy height in 9.55 m cells, in metres.
 // The public bucket sends no CORS headers, so a TiTiler server reads it for us.
-const TITILER = "https://titiler.xyz/cog/tiles/WebMercatorQuad/",
+// It is ours, see deploy/meta-vegetation-titiler. The public server at
+// https://titiler.xyz/cog/tiles/WebMercatorQuad/ takes the same requests.
+const TITILER =
+    "https://therooftoppri.nz/meta-vegetation-titiler/cog/tiles/WebMercatorQuad/",
   CHM =
     "https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/dinov3_global_chm_v2_ml3_10m_p95/chm/";
 export function canopyTileUrl(z, x, y) {
@@ -165,7 +168,7 @@ async function fetchCanopy(z, x, y) {
     signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) {
-    // Open ocean has no file. TiTiler reports the bucket's 404 inside a 500.
+    // Open ocean has no file. Our server answers 404, titiler.xyz a 500 naming it.
     const body = await response.text();
     if (response.status === 404 || /response code: 404/.test(body)) return null;
     throw Error("Canopy HTTP " + response.status);

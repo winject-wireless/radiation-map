@@ -1,0 +1,6 @@
+fastapi==0.168.4
+rasterio==1.5.2
+rio-tiler==8.0.9
+starlette==1.11.2
+titiler.core==1.2.1
+uvicorn==0.58.0

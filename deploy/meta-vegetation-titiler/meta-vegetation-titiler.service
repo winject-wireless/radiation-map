@@ -1,0 +1,37 @@
+# Install on sg1:
+#   sudo mkdir -p /opt/meta-vegetation-titiler
+#   sudo cp app.py requirements.txt /opt/meta-vegetation-titiler/
+#   sudo python3 -m venv /opt/meta-vegetation-titiler/venv
+#   sudo /opt/meta-vegetation-titiler/venv/bin/pip install -r /opt/meta-vegetation-titiler/requirements.txt
+#   sudo cp meta-vegetation-titiler.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now meta-vegetation-titiler
+[Unit]
+Description=TiTiler for Meta CHMv2 canopy tiles (radiation map)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/opt/meta-vegetation-titiler
+Environment=AWS_NO_SIGN_REQUEST=YES
+Environment=GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR
+Environment=CPL_VSIL_CURL_ALLOWED_EXTENSIONS=.tif
+Environment=GDAL_HTTP_MULTIPLEX=YES
+Environment=GDAL_HTTP_MERGE_CONSECUTIVE_RANGES=YES
+Environment=VSI_CACHE=TRUE
+Environment=VSI_CACHE_SIZE=33554432
+Environment=GDAL_CACHEMAX=64
+Environment=CPL_VSIL_CURL_CACHE_SIZE=33554432
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/meta-vegetation-titiler/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8100 --workers 1 --no-access-log --proxy-headers
+Restart=on-failure
+RestartSec=5
+MemoryMax=450M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
