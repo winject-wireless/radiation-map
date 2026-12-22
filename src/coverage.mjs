@@ -6,7 +6,7 @@ import {
   R,
   C,
   knifeLoss,
-} from "./rf.mjs?v=stations-2";
+} from "./rf.mjs?v=smart-1";
 import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=smart-1";
 import { mercator, unproject } from "./terrain.mjs?v=smart-1";
 import { obstructionSampler } from "./obstacles.mjs?v=smart-1";

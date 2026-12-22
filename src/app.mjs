@@ -24,10 +24,11 @@ import {
   R,
   C,
   distance,
+  bearing,
   profilePoints,
   link,
   clamp,
-} from "./rf.mjs?v=stations-2";
+} from "./rf.mjs?v=smart-1";
 import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=smart-1";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
@@ -61,8 +62,8 @@ const fields = [
   ["agl", "Height (m)", 0, 10000, 1],
   ["eirp", "EIRP (dBm)", -50, 70, 1],
   ["beam", "Beamwidth ° (0 omni)", 0, 360, 1],
-  ["azimuth", "Azimuth (°)", 0, 360, 1],
-  ["tilt", "Elevation (°)", -90, 90, 1],
+  ["azimuth", "Azimuth (°)", 0, 360, 0.1],
+  ["tilt", "Elevation (°)", -90, 90, 0.1],
   ["sensitivity", "RX threshold (dBm)", -160, 0, 1],
 ];
 let map,
@@ -398,6 +399,7 @@ function resetResult(msg) {
     $("margin" + d).textContent = "Margin — dB";
     $("margin" + d).className = "margin";
     $("loss" + d).textContent = "Path loss —";
+    showAngles(d, null, null);
   }
   $("los").textContent = "—";
   $("los").className = "value smallvalue";
@@ -406,7 +408,23 @@ function resetResult(msg) {
   drawProfile();
   updateLine();
 }
+// Antenna pointing angles in degrees, null when unknown.
+function showAngles(dir, azimuth, elevation) {
+  const known = azimuth !== null,
+    compass = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  $("az" + dir).textContent = known
+    ? f((Math.round(azimuth * 10) % 3600) / 10) + "° " + compass[Math.round(azimuth / 45) % 8]
+    : "—";
+  $("el" + dir).textContent = known
+    ? (elevation > 0 ? "+" : "") + f(elevation, 2) + "°"
+    : "—";
+  $("azNeedle" + dir).setAttribute("transform", `rotate(${azimuth ?? 0})`);
+  $("elNeedle" + dir).setAttribute("transform", `rotate(${-(elevation ?? 0)})`);
+}
 function renderResult(res) {
+  const [from, to] = pair().map((i) => stations[i]);
+  showAngles("AB", bearing(from, to), res.ab.elevation);
+  showAngles("BA", bearing(to, from), res.ba.elevation);
   for (const [dir, q] of [
     ["AB", res.ab],
     ["BA", res.ba],
