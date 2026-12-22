@@ -63,10 +63,10 @@ export function cleanStations(saved, defaults, limits) {
       beamH: s?.beamH ?? s?.beam,
       beamV: s?.beamV ?? s?.beam,
     };
-    station.antenna = s?.antenna;
-    if (!["ideal", "directional"].includes(station.antenna)) {
+    station.antenna = s?.antenna === "ideal" ? "isotropic" : s?.antenna; // earlier name
+    if (!["isotropic", "directional"].includes(station.antenna)) {
       const beam = values.beamH > 0 || values.beamV > 0;
-      station.antenna = beam ? "directional" : "ideal";
+      station.antenna = beam ? "directional" : "isotropic";
       if (!beam) delete values.beamH, delete values.beamV; // 0 meant omnidirectional
     }
     for (const [key, min, max] of limits)

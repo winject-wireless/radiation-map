@@ -40,7 +40,7 @@ const defaults = ["A", "B"].map((name) => ({
   lon: 123,
   agl: 20,
   txPower: 29,
-  antenna: "ideal",
+  antenna: "isotropic",
   follow: "",
   followAxes: "both",
 }));
@@ -126,19 +126,21 @@ test("Inputs without an antenna type are directional if they have a beamwidth", 
         before,
         beams,
       ).map((s) => [s.antenna, s.beamH, s.beamV]);
-  assert.deepEqual(clean({ beam: 0 }, { beam: 12 }), [["ideal", 30, 30], ["directional", 12, 12]]);
+  assert.deepEqual(clean({ beam: 0 }, { beam: 12 }), [["isotropic", 30, 30], ["directional", 12, 12]]);
   assert.deepEqual(clean({ beamH: 0, beamV: 0 }, { beamH: 0, beamV: 9 }), [
-    ["ideal", 30, 30],
+    ["isotropic", 30, 30],
     ["directional", 0, 9],
   ]);
   // A saved type keeps its values, an unknown one counts as missing.
   assert.deepEqual(
-    clean({ antenna: "ideal", beamH: 5, beamV: 6 }, { antenna: "directional", beamH: 0, beamV: 0 }),
-    [["ideal", 5, 6], ["directional", 0, 0]],
+    clean({ antenna: "isotropic", beamH: 5, beamV: 6 }, { antenna: "directional", beamH: 0, beamV: 0 }),
+    [["isotropic", 5, 6], ["directional", 0, 0]],
   );
+  // The earlier name of isotropic.
+  assert.deepEqual(clean({ antenna: "ideal", beamH: 5, beamV: 6 }, {})[0], ["isotropic", 5, 6]);
   assert.deepEqual(clean({ antenna: "x", beamH: 5, beamV: 6 }, {}), [
     ["directional", 5, 6],
-    ["ideal", 30, 30],
+    ["isotropic", 30, 30],
   ]);
 });
 test("A station follows only another saved station", () => {

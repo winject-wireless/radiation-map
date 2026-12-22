@@ -889,6 +889,9 @@ button:hover {
 .location output {font-weight:650;color:#8de2c2}
 .marker small {position:absolute;top:33px;background:#102030ed;color:white;border-radius:6px;font:600 11px system-ui;padding:3px 6px;white-space:nowrap;pointer-events:none}
 .marker small:empty {display:none}
+.probe {width:14px;height:14px;border:2px solid white;border-radius:50%;background:#ff5fa2;box-shadow:0 1px 6px #0009;pointer-events:none}
+.probe small {position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:#102030ed;color:white;border-radius:6px;font:600 11px system-ui;padding:3px 6px;white-space:nowrap}
+#profile {cursor:crosshair;touch-action:pan-y}
 #dirAB,#dirBA {display:inline;margin:0;color:inherit;font-weight:600}
 .station-body .fieldrow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .station-body label {min-width:0}
