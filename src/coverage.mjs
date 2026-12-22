@@ -4,7 +4,7 @@ import {
   link,
   interpolate,
   R,
-} from "./rf.mjs?v=grid-1m";
+} from "./rf.mjs?v=long-coverage";
 import {
   RAY,
   RESULT,
@@ -12,10 +12,10 @@ import {
   obstruction,
   reduceProfiles,
   treeReach,
-} from "./diffraction.mjs?v=grid-1m";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=grid-1m";
-import { mercator, unproject } from "./terrain.mjs?v=grid-1m";
-import { obstructionSampler } from "./obstacles.mjs?v=grid-1m";
+} from "./diffraction.mjs?v=long-coverage";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=long-coverage";
+import { mercator, unproject } from "./terrain.mjs?v=long-coverage";
+import { obstructionSampler } from "./obstacles.mjs?v=long-coverage";
 
 // Reduces terrain profiles on the GPU like reduceProfiles(). Frequencies and EIRP budgets stay
 // in the shared CPU model. null without WebGPU.

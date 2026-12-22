@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=grid-1m";
+} from "./coverage-map.mjs?v=long-coverage";
 import {
   metaTile,
   registerOverlays,
@@ -12,15 +12,15 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=grid-1m";
+} from "./overlays.mjs?v=long-coverage";
 import {
   Obstacles,
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=grid-1m";
+} from "./obstacles.mjs?v=long-coverage";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=grid-1m";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=long-coverage";
 import {
   R,
   C,
@@ -34,8 +34,8 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=grid-1m";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=grid-1m";
+} from "./rf.mjs?v=long-coverage";
+import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=long-coverage";
 import {
   cleanStations,
   cleanView,
@@ -43,7 +43,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=grid-1m";
+} from "./workspace.mjs?v=long-coverage";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -1328,8 +1328,6 @@ async function runCoverage() {
   try {
     const [a, b] = await radios;
     if (id !== job) return;
-    if (distance(a, b) > 120000)
-      throw Error("Origin and candidate must be within 120 km.");
     const shape = coverageShape(a, b, radius, scales),
       { u0, u1, v0, v1 } = shape.outer;
     if (u0 < 0 || u1 > 1 || v0 < 0 || v1 > 1)
@@ -1391,7 +1389,7 @@ async function runCoverage() {
       throw Error("No grid point in this area. Use a finer grid or a larger radius.");
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=grid-1m", import.meta.url),
+      new URL("./coverage-worker.mjs?v=long-coverage", import.meta.url),
       {
         type: "module",
       },
