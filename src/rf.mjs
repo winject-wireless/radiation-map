@@ -85,13 +85,18 @@ export function aim(s, z, k) {
     tilt: track.both ? elevation(at.z - z, d, k) : tilt,
   };
 }
+// False for an idealized antenna, which has its full gain in every direction, and for a
+// directional one without roll-off in both planes.
+export function hasBeam(s) {
+  return s.antenna !== "ideal" && (s.beamH > 0 || s.beamV > 0);
+}
 // Pattern loss in dB of antenna a, with its peak at `peak`, towards b. beamH and beamV are
 // full half-power widths in degrees in the horizontal and vertical plane of the antenna, 0
 // for no roll-off in that plane. The whole pattern tilts with the antenna. Horizontal angles
 // shrink with the cosine of the vertical one, like distances between meridians, so the loss
 // does not jump where a direction passes straight above or below the antenna.
 export function beamLoss(a, b, elevationAngle, peak = a) {
-  if (!a.beamH && !a.beamV) return 0;
+  if (!hasBeam(a)) return 0;
   const az = rad(bearing(a, b) - peak.azimuth),
     tilt = rad(peak.tilt),
     el = rad(elevationAngle),

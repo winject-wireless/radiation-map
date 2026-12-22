@@ -907,7 +907,7 @@ button:hover {
 .surface-panel {font-size:11px;max-height:min(290px,39dvh);overflow:auto}
 #treeProgress:empty {display:none}
 #treeProgress {color:#ffcf83}
-.station .remove {margin-top:8px;padding:5px 10px;font-size:12px}
+.station .buttons button {padding:5px 10px;font-size:12px}
 .fieldrow:has(#gridMin) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .angles {display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:7px;font-size:10px;color:var(--muted)}
 .angles > span {display:flex;align-items:center;gap:4px}

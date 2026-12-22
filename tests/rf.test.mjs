@@ -71,6 +71,9 @@ test("Horizontal and vertical beamwidths act in their own plane", () => {
   near(loss({ beamV: 0 }, 60), 0);
   near(loss({ beamV: 0, azimuth: 120 }, 5), 3 * Math.cos((5 * Math.PI) / 180) ** 2);
   assert.equal(loss({ beamH: 0, beamV: 0, azimuth: 0 }, 80), 0);
+  // An idealized antenna ignores its beam settings.
+  assert.equal(loss({ antenna: "ideal", azimuth: 270 }, 40), 0);
+  assert.equal(loss({ antenna: "directional", azimuth: 270 }, 40), 30);
   // No jump where a target ahead passes 90 degrees from a tilted peak.
   for (const beamV of [0, 180])
     for (let el = -90; el < 90; el++) {

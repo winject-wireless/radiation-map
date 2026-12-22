@@ -40,6 +40,7 @@ const defaults = ["A", "B"].map((name) => ({
   lon: 123,
   agl: 20,
   txPower: 29,
+  antenna: "ideal",
   follow: "",
   followAxes: "both",
 }));
@@ -70,7 +71,7 @@ test("Blocked, broken and outdated storage gives an empty workspace", () => {
 test("Saved stations survive a round trip, invalid values do not", () => {
   const saved = [
     { ...defaults[0], lat: 10.5, reference: "AMSL", agl: -120 },
-    { ...defaults[1], txPower: 10, follow: "D", followAxes: "azimuth" },
+    { ...defaults[1], txPower: 10, antenna: "directional", follow: "D", followAxes: "azimuth" },
     { ...defaults[1], name: "D", lon: 124, follow: "A" },
   ];
   assert.deepEqual(
@@ -111,10 +112,34 @@ test("Separate TX and RX gains of an older version become one antenna gain", () 
 test("An older single beamwidth applies to both planes", () => {
   const beams = [...limits, ["beamH", 0, 360], ["beamV", 0, 180]],
     before = defaults.map((s) => ({ ...s, beamH: 0, beamV: 0 })),
-    old = defaults.map((s, i) => ({ ...s, beam: [30, 200][i] })),
+    old = defaults.map((s, i) => ({ ...s, antenna: undefined, beam: [30, 200][i] })),
     widths = (saved) => cleanStations(saved, before, beams).map((s) => [s.beamH, s.beamV]);
   assert.deepEqual(widths(old), [[30, 30], [200, 180]]);
   assert.deepEqual(widths([{ ...old[0], beamH: 60, beamV: 7 }, defaults[1]]), [[60, 7], [0, 0]]);
+});
+test("Inputs without an antenna type are directional if they have a beamwidth", () => {
+  const beams = [...limits, ["beamH", 0, 360], ["beamV", 0, 180]],
+    before = defaults.map((s) => ({ ...s, beamH: 30, beamV: 30 })),
+    clean = (...changes) =>
+      cleanStations(
+        defaults.map((s, i) => ({ ...s, antenna: undefined, ...changes[i] })),
+        before,
+        beams,
+      ).map((s) => [s.antenna, s.beamH, s.beamV]);
+  assert.deepEqual(clean({ beam: 0 }, { beam: 12 }), [["ideal", 30, 30], ["directional", 12, 12]]);
+  assert.deepEqual(clean({ beamH: 0, beamV: 0 }, { beamH: 0, beamV: 9 }), [
+    ["ideal", 30, 30],
+    ["directional", 0, 9],
+  ]);
+  // A saved type keeps its values, an unknown one counts as missing.
+  assert.deepEqual(
+    clean({ antenna: "ideal", beamH: 5, beamV: 6 }, { antenna: "directional", beamH: 0, beamV: 0 }),
+    [["ideal", 5, 6], ["directional", 0, 0]],
+  );
+  assert.deepEqual(clean({ antenna: "x", beamH: 5, beamV: 6 }, {}), [
+    ["directional", 5, 6],
+    ["ideal", 30, 30],
+  ]);
 });
 test("A station follows only another saved station", () => {
   const follow = (...values) =>

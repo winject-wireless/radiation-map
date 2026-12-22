@@ -40,7 +40,8 @@ export function clearWorkspace(from = stores()) {
 // Saved stations with every value checked. limits lists [key, min, max]. A missing or
 // invalid value takes the default of that station. A and B always exist. Inputs saved
 // before the antenna was shared have a TX and an RX gain, the TX gain is kept. An older
-// single beamwidth applies to both planes. A station can only follow another saved one.
+// single beamwidth applies to both planes. Inputs without an antenna type are directional if
+// they have a beamwidth. A station can only follow another saved one.
 export function cleanStations(saved, defaults, limits) {
   if (!Array.isArray(saved) || saved.length < defaults.length) return defaults;
   const names = new Set(),
@@ -62,6 +63,12 @@ export function cleanStations(saved, defaults, limits) {
       beamH: s?.beamH ?? s?.beam,
       beamV: s?.beamV ?? s?.beam,
     };
+    station.antenna = s?.antenna;
+    if (!["ideal", "directional"].includes(station.antenna)) {
+      const beam = values.beamH > 0 || values.beamV > 0;
+      station.antenna = beam ? "directional" : "ideal";
+      if (!beam) delete values.beamH, delete values.beamV; // 0 meant omnidirectional
+    }
     for (const [key, min, max] of limits)
       if (Number.isFinite(values[key]))
         station[key] = Math.max(
