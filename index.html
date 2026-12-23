@@ -2,7 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // Only iOS draws behind the system bars (its status bar is translucent here).
+      // The installed Android app can lose the bottom safe-area inset on a reload,
+      // which put the tab bar under the navigation buttons.
+      if ("standalone" in navigator)
+        document.querySelector('meta[name="viewport"]').content += ", viewport-fit=cover";
+    </script>
     <meta name="theme-color" content="#121820" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
