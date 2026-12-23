@@ -4,7 +4,9 @@ import { decodeBuildings } from "../src/mvt.mjs";
 import { TileStore } from "../src/tiles.mjs";
 import {
   Obstacles,
+  CANOPY_SERVER,
   buildingTile,
+  canopyServer,
   canopyTileUrl,
   obstructionSampler,
 } from "../src/obstacles.mjs";
@@ -157,6 +159,36 @@ test("Obstacles load once around a path, honour switches and prefer an import", 
   obstacles.use.trees = obstacles.use.buildings = false;
   assert.deepEqual(obstacles.path(path).layers, { absent: {} });
   assert.equal(obstacles.active, false);
+});
+test("Another canopy server is used for new tiles and starts without old ones", () => {
+  const custom = "https://tiles.example/titiler";
+  for (const text of ["", "/", "/cog", "/cog/tiles/WebMercatorQuad/", "/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png"])
+    assert.equal(canopyServer(" " + custom + text + " "), custom);
+  assert.equal(canopyServer("https://titiler.xyz/"), "https://titiler.xyz");
+  assert.equal(canopyServer("http://localhost:8000"), "http://localhost:8000");
+  assert.equal(canopyServer("  "), CANOPY_SERVER);
+  for (const text of ["titiler.xyz", "ftp://a.b", "https://u:p@a.b", "https://a.b/?token=1", "https://"])
+    assert.equal(canopyServer(text), null);
+  const url = new URL(canopyTileUrl(13, 6914, 3875, custom));
+  assert.equal(url.origin + url.pathname, custom + "/cog/tiles/WebMercatorQuad/13/6914/3875.png");
+  assert.equal(url.searchParams.get("tilesize"), "512");
+  assert.equal(url.searchParams.get("scale"), "2");
+  const obstacles = new Obstacles(),
+    { trees, buildings } = obstacles.stores;
+  assert.equal(obstacles.useServer(CANOPY_SERVER), false);
+  assert.equal(obstacles.stores.trees, trees);
+  assert.equal(obstacles.useServer(custom), true);
+  assert.notEqual(obstacles.stores.trees, trees);
+  assert.equal(obstacles.stores.buildings, buildings);
+});
+test("A wrong canopy server fails, a file missing in the bucket is empty", async (t) => {
+  const answer = (detail, status) => {
+    t.mock.method(globalThis, "fetch", async () => new Response(detail, { status }));
+    return new Obstacles().stores.trees.load(13, 1, 1);
+  };
+  assert.equal(await answer("HTTP response code: 404", 404), null);
+  assert.equal(await answer("HTTP response code: 404", 500), null);
+  await assert.rejects(answer("Not Found", 404), /HTTP 404/);
 });
 test("Canopy requests use the zoom 7 file and deep map tiles crop their ancestor", () => {
   const url = decodeURIComponent(canopyTileUrl(13, 6914, 3875));

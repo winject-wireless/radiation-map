@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=wide-terrain";
+} from "./coverage-map.mjs?v=canopy-server";
 import {
   metaTile,
   registerOverlays,
@@ -12,15 +12,18 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=wide-terrain";
+} from "./overlays.mjs?v=canopy-server";
 import {
   Obstacles,
+  CANOPY_SERVER,
+  CANOPY_Z,
+  canopyServer,
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=wide-terrain";
+} from "./obstacles.mjs?v=canopy-server";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=wide-terrain";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=canopy-server";
 import {
   R,
   C,
@@ -34,14 +37,14 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=wide-terrain";
+} from "./rf.mjs?v=canopy-server";
 import {
   Terrain,
   TILE_ENDPOINT,
   elevationPixel,
   mercator,
   terrainSampler,
-} from "./terrain.mjs?v=wide-terrain";
+} from "./terrain.mjs?v=canopy-server";
 import {
   cleanStations,
   cleanView,
@@ -49,7 +52,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=wide-terrain";
+} from "./workspace.mjs?v=canopy-server";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -1180,6 +1183,7 @@ function coverageKey() {
     coverageScales(),
     coverageRadius(),
     obstacles.use,
+    obstacles.server,
     canopyId,
   ]);
 }
@@ -1289,7 +1293,7 @@ for (const el of document.querySelectorAll("input,select")) {
 const FIELDS = [
   ...["metric", "radius", "levels", "gridMin", "gridMax"],
   ...["rssiMin", "rssiMax", "rssiThreshold"],
-  ...["useBuildings", "useTrees", "frequency", "model", "step", "kfactor"],
+  ...["useBuildings", "useTrees", "canopyServer", "frequency", "model", "step", "kfactor"],
   ...["basemap", "shade", "contours", "terrain3d", "coverageVisible"],
   ...["elevation", "elevationAlpha", "vegetation", "vegetationAlpha"],
 ];
@@ -1308,8 +1312,18 @@ for (const id of FIELDS) {
 }
 activeBasemap = $("basemap").value;
 obstacles.use = { buildings: $("useBuildings").checked, trees: $("useTrees").checked };
+applyCanopyServer();
 $("run").disabled = false;
 updateScaleControls();
+// Uses the entered canopy server, or the default if it is empty or not an address. Tells
+// whether the server changed.
+function applyCanopyServer() {
+  const server = canopyServer($("canopyServer").value);
+  $("canopyServerStatus").textContent = server
+    ? "Optional. Empty uses the default server."
+    : "⚠ Start the address with https:// and leave out login and parameters. Using the default server.";
+  return obstacles.useServer(server ?? CANOPY_SERVER);
+}
 // Cell sizes in multiples of the finest grid. Shows the sizes really used.
 function coverageScales() {
   for (const id of ["gridMin", "gridMax", "levels"]) normalizeNumber(id);
@@ -1429,7 +1443,7 @@ async function runCoverage() {
       throw Error("No grid point in this area. Use a finer grid or a larger radius.");
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=wide-terrain", import.meta.url),
+      new URL("./coverage-worker.mjs?v=canopy-server", import.meta.url),
       {
         type: "module",
       },
@@ -1648,6 +1662,25 @@ for (const [id, name] of [
     obstaclesChanged();
   };
 obstaclesChanged();
+$("canopyServer").onchange = async () => {
+  if (!applyCanopyServer()) return;
+  refreshTrees();
+  obstaclesChanged();
+  const { server } = obstacles;
+  if (server === CANOPY_SERVER) return;
+  const status = $("canopyServerStatus");
+  status.textContent = "Checking the server…";
+  // A tile on Bohol that has trees.
+  const message = await obstacles.stores.trees.load(CANOPY_Z, 6914, 3875).then(
+    (tile) => (tile ? "Server works." : "⚠ The server cannot find the Meta canopy files."),
+    (e) =>
+      "⚠ " +
+      (e instanceof TypeError
+        ? "No answer. The server must be reachable and allow requests from this page (CORS)."
+        : e.message),
+  );
+  if (server === obstacles.server) status.textContent = message;
+};
 $("canopy").onchange = async (e) => {
   const id = ++canopyRevision,
     file = e.target.files[0];
@@ -1669,6 +1702,7 @@ $("canopy").onchange = async (e) => {
     if (id !== canopyRevision) return;
     obstacles.canopy = raster;
     canopyId = id;
+    $("vegetation").checked = true;
     refreshTrees();
     $("treeProgress").textContent = "";
     $("treeStatus").textContent =
@@ -1703,7 +1737,6 @@ function syncSurfaces() {
   }
 }
 function refreshTrees() {
-  if (obstacles.canopy) $("vegetation").checked = true;
   $("fitTrees").disabled = $("clearCanopy").disabled = !obstacles.canopy;
   $("openTrees").textContent = obstacles.canopy
     ? "Replace GeoTIFF"

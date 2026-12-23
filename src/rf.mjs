@@ -1,5 +1,5 @@
-import { RAY, obstruction, reduceProfiles, treeReach } from "./diffraction.mjs?v=wide-terrain";
-import { longleyRice } from "./itm.mjs?v=wide-terrain";
+import { RAY, obstruction, reduceProfiles, treeReach } from "./diffraction.mjs?v=canopy-server";
+import { longleyRice } from "./itm.mjs?v=canopy-server";
 export const R = 6371008.8,
   C = 299792458;
 export const rad = (d) => (d * Math.PI) / 180,
