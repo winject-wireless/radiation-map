@@ -370,10 +370,10 @@ function appendStation(i) {
   const d = document.createElement("article");
   d.className = "station";
   d.innerHTML =
-    `<div class="location"><span class="point ${name}">${name}</span><label>Location <output id="reading${i}"></output><input autocomplete="off" readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
+    `<div class="location"><span class="point ${name}">${name}</span><label><output id="reading${i}"></output><input autocomplete="off" readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
   <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button>
   <button class="pin" id="duplicate${i}" title="Add a station with the settings of ${name}" aria-label="Duplicate ${name}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9"/></svg></button>${i > 1 ? `<button class="pin danger" id="remove${i}" title="Remove ${name}" aria-label="Remove ${name}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L18 7M9 7V4.5h6V7"/></svg></button>` : ""}</div>
-  <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(heightFields)}</div>
+  <details><summary>Radio settings</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(heightFields)}</div>
   <fieldset><legend>Antenna</legend><div class="fieldrow"><label title="Isotropic: the full gain in every direction. Directional: a beam with a width and a direction.">Type<select autocomplete="off" data-radio="${i}" data-key="antenna"><option value="isotropic">Isotropic</option><option value="directional">Directional</option></select></label>${inputs(gainFields)}</div>
   <div class="directional"><div class="fieldrow">${inputs(beamFields)}</div>
   <div class="fieldrow follow"><label title="Keeps this antenna aimed at another station">Follow station<select autocomplete="off" data-radio="${i}" data-key="follow"></select></label><label>Follow with<select autocomplete="off" data-radio="${i}" data-key="followAxes"><option value="both">Both axes</option><option value="azimuth">Azimuth only</option></select></label></div>
@@ -640,6 +640,8 @@ function showSelectedLink({ result, failed }, loading) {
   $("systemStatus").textContent =
     "Terrain z12 · " + result.g.points.length + " samples · link CPU";
 }
+// A line breaks between two values, not between a name, its number and its unit.
+const unbroken = (text) => text.replace(/ (?=[-+]?\d|\(\d|gain\b|dBm?\b|m\b)/g, "\u00a0");
 function resetResult(msg) {
   lastResult = null;
   linkFailed = [];
@@ -701,23 +703,23 @@ function renderResult(res) {
     $("margin" + dir).textContent = "Margin " + estimates(q, "margin") + " dB";
     $("margin" + dir).className = "margin " + verdict;
     $("budget" + dir).textContent =
-      "EIRP " + f(eirp(tx)) + " dBm · RX gain " + f(receiveGain(rx)) + " dB";
+      unbroken("EIRP " + f(eirp(tx)) + " dBm · RX gain " + f(receiveGain(rx)) + " dB");
     setText($("itm" + dir),
       q.itm === undefined
         ? ""
         : q.itm
-          ? "L–R (Longley–Rice): path " + f(q.itm.loss) + " dB · terrain " + f(q.itm.diff) + " dB" +
+          ? unbroken("L–R (Longley–Rice): path " + f(q.itm.loss) + " dB · terrain " + f(q.itm.diff) + " dB") +
             (q.itm.unusual ? " · ⚠ outside its usual range" : "")
           : "Longley–Rice: not valid for this path");
     $("loss" + dir).textContent =
-      (q.itm ? "ITU: path " : "Path ") +
+      unbroken((q.itm ? "ITU: path " : "Path ") +
       f(q.loss) +
       " dB · terrain " +
       f(q.diff) +
       " dB" +
       (q.scattered ? " (mostly scatter in the air)" : "") +
       (q.depth ? " · trees " + f(q.trees) + " dB (" + f(q.depth, 0) + " m)" : "") +
-      (q.pattern ? " · beam " + f(q.pattern) + " dB" : "");
+      (q.pattern ? " · beam " + f(q.pattern) + " dB" : ""));
   }
   $("los").textContent = res.ab.blocked ? "Obstructed" : "Clear LOS";
   $("los").className = "value smallvalue " + (res.ab.blocked ? "warn" : "good");
@@ -885,7 +887,7 @@ function drawProfile() {
     xx = (d) => left + ((right - left) * (d - start)) / (end - start),
     km = (d) => f(d / 1000, end - start < 2000 ? 3 : 2) + " km",
     yy = (z) => bottom - ((bottom - top) * (z - min)) / (max - min);
-  c.font = "10px system-ui";
+  c.font = "11px system-ui";
   c.strokeStyle = "#2b3846";
   c.fillStyle = "#93a4b5";
   for (let i = 0; i <= 4; i++) {
@@ -986,7 +988,7 @@ function drawProfile() {
       whole(point.clear) +
       " m",
     width = c.measureText(text).width + 12,
-    at = clamp(x + 8 + width > right ? x - 8 - width : x + 8, left, right - width);
+    at = Math.max(4, Math.min(x + 8 + width > right ? x - 8 - width : x + 8, right - width));
   c.fillStyle = "#102030ed";
   c.fillRect(at, bottom - 20, width, 18);
   c.fillStyle = "#ffffff";
@@ -1494,7 +1496,10 @@ function updateScaleControls() {
   $("rssiScale").hidden = !["in", "out"].includes($("metric").value);
 }
 for (const id of ["rssiMin", "rssiMax", "rssiThreshold"])
-  $(id).onchange = renderCoverage;
+  $(id).onchange = () => {
+    if ($(id).valueAsNumber === 0) $(id).value = "0"; // not "-0"
+    renderCoverage();
+  };
 $("metric").addEventListener("change", updateScaleControls);
 // Start from the markup defaults, not from what the browser puts back into the form. Then
 // apply the inputs of the last visit.
@@ -1743,15 +1748,16 @@ watchUpdates((reload) => {
     later = document.createElement("button");
   bar.className = "update-bar";
   bar.setAttribute("role", "status");
-  bar.append("A new version is available.");
+  const text = document.createElement("span");
+  text.textContent = "A new version is available.";
   reloadBtn.type = later.type = "button";
   reloadBtn.className = "primary";
   reloadBtn.textContent = "Reload";
   later.textContent = "Later";
   reloadBtn.onclick = reload;
   later.onclick = () => bar.remove();
-  bar.append(reloadBtn, later);
-  document.body.append(bar);
+  bar.append(text, reloadBtn, later);
+  document.querySelector("header").after(bar);
 });
 for (const [a, b] of [
   ["from", "to"],
