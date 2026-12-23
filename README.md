@@ -24,6 +24,8 @@ The initial static application includes a MapLibre map with OpenFreeMap basemaps
 
 For local development, run `python -m http.server 8000` in the repository root and open http://localhost:8000/. Run `node --test tests/*.test.mjs` with Node.js 20 or newer. GitHub Pages publishes from main / root; the app has no build step.
 
+**Install on a phone.** Open the page in Chrome (Android) and choose Install app or Add to Home screen; on iOS use Share, Add to Home Screen. The app then starts full screen from its own icon (`manifest.webmanifest`, icons in `icons/`, `sw.js`). The service worker keeps the app's own files and the pinned MapLibre files from unpkg for starting without a network; it fetches them from the network first so a new version shows at once, and it never stores map, terrain, canopy or building tiles, so the map itself needs a connection. The layout is the same compact one at every width; below 661 px the map is on top and the page scrolls. After changing `sw.js` or the cached file list, raise `CACHE` in `sw.js`.
+
 This is an initial model preview. Longley–Rice in coverage, true measured/simulated spherical pattern import, offline PMTiles and live telemetry are still planned. The current link geometry uses a local-path approximation, with links from 1 m and batched area grids. Frequency is shared across all stations. Missing terrain is shown as unavailable. The roadmap, architecture and validation requirements are in [DESIGN.md](DESIGN.md).
 
 ## Planned stack
