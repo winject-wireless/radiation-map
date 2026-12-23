@@ -79,18 +79,22 @@ layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec3 pattern;
 uniform mat4 matrix;
+uniform float base;
 invariant gl_Position;
+out float above;
 out vec3 facing;
 out vec3 value;
 void main() {
   facing = normal;
   value = pattern;
+  above = position.z + base;
   gl_Position = matrix * vec4(position, 1.0);
 }`,
   FRAGMENT = `#version 300 es
 precision highp float;
 in vec3 facing;
 in vec3 value;
+in float above;
 uniform float thickness;
 uniform float opacity;
 out vec4 result;
@@ -111,6 +115,7 @@ void main() {
   float white = max(half_power, middle);
   float alpha = mix(opacity, min(1.0, 2.0 * opacity), white);
   result = vec4(mix(color, vec3(1.0), white) * alpha, alpha);
+  if (above < 0.0) discard;
 }`;
 
 // matrix (column-major) after moving to (x, y, z) and scaling, north up.
@@ -236,17 +241,21 @@ export class BeamLayer {
     );
     gl.uniform1f(gl.getUniformLocation(this.#program, "opacity"), this.opacity);
     gl.disable(gl.CULL_FACE);
+    // 3D terrain has a depth and hides what is below it. The flat map has none, so the part of a
+    // beam below the ground is cut off in the shader. 2 is more than the radius and cuts nothing.
+    const flat = !map.getTerrain();
     const drawn = this.#beams.map((beam) => {
       const [key, mesh] = this.#mesh(beam),
         { metre, at } = place(beam, beam.height);
       used.add(key);
-      return [mesh, placed(matrix, at, beam.size * metre)];
+      return [mesh, placed(matrix, at, beam.size * metre), flat ? beam.height / beam.size : 2];
     });
     // The depth of all beams first, then the color where nothing is nearer. So a far side,
     // another beam or anything behind a hill does not show through.
     for (const visible of [false, true]) {
       gl.colorMask(visible, visible, visible, visible);
-      for (const [mesh, moved] of drawn) {
+      for (const [mesh, moved, base] of drawn) {
+        gl.uniform1f(gl.getUniformLocation(this.#program, "base"), base);
         gl.uniformMatrix4fv(gl.getUniformLocation(this.#program, "matrix"), false, moved);
         gl.bindVertexArray(mesh.array);
         gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);

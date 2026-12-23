@@ -1,4 +1,4 @@
-import { BeamLayer, signalRange } from "./beams.mjs?v=lift";
+import { BeamLayer, signalRange } from "./beams.mjs?v=ground";
 import * as views from "./profile-view.mjs?v=profile";
 import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
