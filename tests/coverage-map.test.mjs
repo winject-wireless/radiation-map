@@ -271,7 +271,7 @@ test("Finer cells are drawn over coarser ones", () => {
   const span = { lat: origin.lat, lon: bounds.w },
     end = { lat: origin.lat, lon: bounds.east };
   assert.ok(Math.abs(distance(span, end) - 360) < 0.5);
-  const small = map.render((c, k, scale) => scale, 2);
+  const small = map.render((c, k, scale) => scale, undefined, 2);
   assert.deepEqual([small.width, small.height], [2, 1]);
 });
 test("A repeated cell keeps the result with more of its path known", () => {
@@ -291,4 +291,38 @@ test("A repeated cell keeps the result with more of its path known", () => {
   assert.equal(value(), 9);
   fill(map, shape, VALID, 10, true);
   assert.equal(value(), 10);
+});
+test("Painting only new cells gives the same picture as painting all", () => {
+  const shape = coverageShape(origin, east, 1500, [1, 2, 4]),
+    map = new CoverageMap(origin, 60),
+    color = (c, k, scale) => Math.round(c.loss[k]) * 10 + scale,
+    parts = [];
+  for (const pass of map.plan(shape))
+    for (let start = 0; start < pass.cells.length / 2; start += 97) parts.push({ pass, start });
+  // Workers finish in any order.
+  parts.sort((a, b) => ((a.start * 7919) % 613) - ((b.start * 7919) % 613));
+  let last,
+    painted = 0;
+  parts.forEach(({ pass, start }, i) => {
+    const n = Math.min(97, pass.cells.length / 2 - start),
+      values = Float32Array.from({ length: n }, (_, j) => 1 + ((start + j) % 50));
+    map.merge(pass, start, {
+      state: Uint8Array.from({ length: n }, (_, j) => ((start + j) % 11 ? VALID : BLOCKED)),
+      outgoing: values,
+      incoming: values,
+      loss: values,
+      rough: new Float32Array(n),
+    });
+    if (i % 5) return;
+    const { changed, width, height } = map.render(color, "a");
+    if (last) assert.deepEqual([width, height], last);
+    last = [width, height];
+    painted += (changed.width * changed.height) / (width * height);
+  });
+  const kept = map.render(color, "a").pixels.slice();
+  assert.equal(map.render(color, "a").changed.width, 0);
+  assert.deepEqual(kept, map.render(color).pixels);
+  assert.ok(kept.some((x) => x > 0));
+  // Another key, for example another display, paints all again.
+  assert.equal(map.render(color, "b").changed.width, last[0]);
 });

@@ -10,9 +10,10 @@
 // Low antennas get less of it, see lowAntennaLoss().
 //
 // The work per profile point does not depend on frequency or radios. reduceProfiles() does
-// it on the CPU and SHADER on the GPU, with the same numbers. obstruction() does the rest.
+// it on the CPU and coverage-gpu.mjs on the GPU, with the same numbers. obstruction() does the
+// rest.
 
-import { h0Function } from "./itm.mjs?v=troposcatter";
+import { h0Function } from "./itm.mjs?v=gpu-paths";
 
 // A ray is one path: first sample, number of segments, length d in m, d / (2 k R),
 // antenna altitudes at both ends, ground elevations at both ends, reach at both
@@ -23,94 +24,13 @@ export const RAY = 12;
 // trees on the path at both frequencies. The 5 numbers: worst obstruction x sqrt(2 / q),
 // steepest slope seen from each end, and the smooth surface below each end.
 export const RESULT = 12;
-const NONE = -1e20, // no point between the ends. The shader has the number itself: printed
-  // from here it would be a whole number too long for WGSL.
+const NONE = -1e20, // no point between the ends
   CLEAR = -0.78; // no diffraction loss below this parameter
 
 // Trees count from where they begin to cause diffraction loss, a little below the ray.
 export const treeReach = (hz) => CLEAR * Math.sqrt(299792458 / hz);
 
-export const SHADER = `
-@group(0) @binding(0) var<storage,read> samples:array<vec2f>;
-@group(0) @binding(1) var<storage,read> rays:array<vec4f>;
-@group(0) @binding(2) var<storage,read_write> result:array<f32>;
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) id:vec3u) {
- let i=id.x;
- if(i*${RESULT}u>=arrayLength(&result)){return;}
- let ray=rays[3u*i];
- let ends=rays[3u*i+1u];
- let reach=rays[3u*i+2u].xy;
- let start=u32(ray.x);
- let n=u32(ray.y);
- let d=ray.z;
- let z=ends.xy;
- let g=ends.zw;
- var solid=array<f32,3>(-1e20,-1e20,-1e20);
- for(var part=0u;part<2u;part++){
-  var worst=-1e20;
-  var slopeA=-1e20;
-  var slopeB=-1e20;
-  var height=-1e20;
-  var riseA=-1e20;
-  var riseB=-1e20;
-  var v1=0.0;
-  var v2=0.0;
-  var last=0.0;
-  for(var j=1u;j<=n;j++){
-   let t=f32(j)/ray.y;
-   var h=g.y-g.x;
-   if(j<n){
-    h=samples[start+j-1u][part]-g.x;
-    let q=d*t*(1.0-t);
-    let up=h+g.x+q*ray.w;
-    worst=max(worst,(up-mix(z.x,z.y,t))*sqrt(2.0/q));
-    slopeA=max(slopeA,(up-z.x)/(d*t));
-    slopeB=max(slopeB,(up-z.y)/(d*(1.0-t)));
-    let above=h+g.x-mix(z.x,z.y,t);
-    height=max(height,above);
-    riseA=max(riseA,above/t);
-    riseB=max(riseB,above/(1.0-t));
-   }
-   let before=f32(j-1u)/ray.y;
-   v1+=(h+last)/ray.y;
-   v2+=(h*(2.0*t+before)+last*(t+2.0*before))/ray.y;
-   last=h;
-  }
-  var a=2.0*v1-v2;
-  var b=v2-v1;
-  if(height>0.0){
-   a-=height*riseA/(riseA+riseB);
-   b-=height*riseB/(riseA+riseB);
-  }
-  let at=i*${RESULT}u+part*5u;
-  result[at]=worst;
-  result[at+1u]=slopeA;
-  result[at+2u]=slopeB;
-  result[at+3u]=min(a,0.0)+g.x;
-  result[at+4u]=min(b,g.y-g.x)+g.x;
-  if(part==0u){solid=array<f32,3>(worst,slopeA,slopeB);}
- }
- let direct=(z.y-z.x)/d;
- var bend=d;
- if(solid[1]>=direct){bend=(z.y-z.x+solid[2]*d)/(solid[1]+solid[2]);}
- var trees=vec2u(0u);
- for(var j=1u;j<n;j++){
-  let s=samples[start+j-1u];
-  if(s.y<=s.x){continue;}
-  let t=f32(j)/ray.y;
-  let q=d*t*(1.0-t);
-  var path=mix(z.x,z.y,t);
-  if(solid[1]>=direct){
-   path=select(z.y+solid[2]*d*(1.0-t),z.x+solid[1]*d*t,d*t<=bend);
-  }
-  let over=(s.y+q*ray.w-path)*sqrt(2.0/q);
-  trees+=select(vec2u(0u),vec2u(1u),vec2f(over)>reach);
- }
- result[i*${RESULT}u+10u]=f32(trees.x)*d/ray.y;
- result[i*${RESULT}u+11u]=f32(trees.y)*d/ray.y;
-}`;
-// The same calculation. Keep both in step, line by line.
+// The numbers above for each ray. The shader in coverage-gpu.mjs does the same, keep both in step.
 export function reduceProfiles(samples, rays) {
   const count = rays.length / RAY,
     result = new Float64Array(count * RESULT);

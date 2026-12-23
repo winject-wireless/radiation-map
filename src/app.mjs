@@ -3,7 +3,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=troposcatter";
+} from "./coverage-map.mjs?v=gpu-paths";
 import {
   metaTile,
   registerOverlays,
@@ -11,8 +11,14 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=troposcatter";
-import { CoveragePool, mapBytes, workerCount } from "./coverage-pool.mjs?v=troposcatter";
+} from "./overlays.mjs?v=gpu-paths";
+import {
+  CoveragePool,
+  gpuWorkers,
+  mapBytes,
+  shareFlat,
+  workerCount,
+} from "./coverage-pool.mjs?v=gpu-paths";
 import {
   Obstacles,
   CANOPY_SERVER,
@@ -21,10 +27,10 @@ import {
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=troposcatter";
-import { Completion } from "./completion.mjs?v=completion";
+} from "./obstacles.mjs?v=gpu-paths";
+import { Completion } from "./completion.mjs?v=gpu-paths";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=troposcatter";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=gpu-paths";
 import {
   R,
   C,
@@ -38,13 +44,13 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=troposcatter";
+} from "./rf.mjs?v=gpu-paths";
 import {
   Terrain,
   TILE_ENDPOINT,
   mercator,
   terrainSampler,
-} from "./terrain.mjs?v=troposcatter";
+} from "./terrain.mjs?v=gpu-paths";
 import {
   cleanStations,
   cleanView,
@@ -52,7 +58,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=troposcatter";
+} from "./workspace.mjs?v=gpu-paths";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -689,6 +695,18 @@ function renderResult(res) {
   $("linkStatus").textContent = "Model estimate · not measured";
   drawProfile();
 }
+// What the last coverage run used, in the footer. gpuNote: name of the GPU, or why there is none.
+let gpuNote = "";
+function showCompute(cells, engines, workers, ms) {
+  let gpu = "GPU: " + gpuNote;
+  if ($("model").value !== "terrain") gpu = "GPU not needed";
+  else if (!engines.has("WebGPU")) gpu = "GPU off: " + (gpuNote || "failed");
+  $("computeStatus").textContent = [
+    cells.toLocaleString("en") + " cells in " + f(ms / 1000) + " s",
+    workers + (workers === 1 ? " worker" : " workers"),
+    gpu,
+  ].join(" · ");
+}
 // Left and right margin of the profile plot in CSS pixels.
 const PROFILE_LEFT = 48,
   PROFILE_RIGHT = 14;
@@ -1140,20 +1158,24 @@ function addCoverage(data) {
   if (!map?.getSource("radio-link")) return;
   try {
     const { w, s, east, n } = data.bounds;
-    const image = {
-      url: data.url,
-      coordinates: [
+    const { canvas } = data,
+      coordinates = [
         [w, n],
         [east, n],
         [east, s],
         [w, s],
       ],
-    };
-    if (map.getLayer("coverage-raster")) {
-      map.getSource("coverage-raster").updateImage(image);
+      source = map.getSource("coverage-raster");
+    if (source && map.getLayer("coverage-raster") && source.canvas === canvas) {
+      source.setCoordinates(coordinates);
+      // Reads the canvas once.
+      source.play();
+      source.pause();
       return;
     }
-    map.addSource("coverage-raster", { type: "image", ...image });
+    if (map.getLayer("coverage-raster")) map.removeLayer("coverage-raster");
+    if (source) map.removeSource("coverage-raster");
+    map.addSource("coverage-raster", { type: "canvas", canvas, coordinates, animate: false });
     map.addLayer(
       {
         id: "coverage-raster",
@@ -1283,27 +1305,35 @@ function renderCoverage() {
     bytes = new Uint8Array(colors.buffer);
   for (let i = 0; i < 256; i++)
     bytes.set([...palette(i, 0, 255, metric === "loss"), 255], 4 * i);
-  const drawn = coverageMap.render((chunk, k, scale) => {
-    const v = value(chunk, k, scale);
-    if (v < threshold) return 0;
-    return colors[Math.round(clamp((v - min) / (max - min), 0, 1) * 255)];
-  });
+  const drawn = coverageMap.render(
+    (chunk, k, scale) => {
+      const v = value(chunk, k, scale);
+      if (v < threshold) return 0;
+      return colors[Math.round(clamp((v - min) / (max - min), 0, 1) * 255)];
+    },
+    [metric, min, max, threshold, atOrigin, atCandidate].join(),
+  );
   if (!drawn) return;
-  const canvas = document.createElement("canvas");
-  canvas.width = drawn.width;
-  canvas.height = drawn.height;
+  const { pixels, width, height, bounds, changed } = drawn;
+  // A canvas goes to the map as it is. Encoding a large picture blocked the page for seconds.
+  let canvas = coverage?.canvas;
+  if (canvas?.width !== width || canvas.height !== height) {
+    canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+  }
   canvas
     .getContext("2d")
     .putImageData(
-      new ImageData(
-        new Uint8ClampedArray(drawn.pixels.buffer),
-        drawn.width,
-        drawn.height,
-      ),
+      new ImageData(new Uint8ClampedArray(pixels.buffer), width, height),
       0,
       0,
+      changed.x,
+      changed.y,
+      changed.width,
+      changed.height,
     );
-  coverage = { url: canvas.toDataURL(), bounds: drawn.bounds };
+  coverage = { canvas, bounds };
   addCoverage(coverage);
   $("legend").hidden = false;
   $("legendTitle").textContent = title;
@@ -1447,12 +1477,15 @@ async function runCoverage() {
     const passes = target.plan(shape, retry),
       total = passes.reduce((sum, p) => sum + p.cells.length / 2, 0);
     let finished = 0,
-      engine = "",
+      engines = new Set(),
+      workers = 0,
       left = passes.map((p) => p.cells.length / 2),
-      drawnAt = performance.now();
+      drawnAt = performance.now(),
+      pause = 500; // ms between drawings, longer when they are slow
     const finish = () => {
       target.finished = run;
       renderCoverage();
+      if (total) showCompute(total, engines, workers, performance.now() - began);
       stopJob();
       $("mapNote").textContent = "";
     };
@@ -1460,49 +1493,62 @@ async function runCoverage() {
       throw Error("No grid point in this area. Use a finer grid or a larger radius.");
     if (!total) return finish();
     // The workers take the ground only, not how it was made.
-    const ground = groundTiles(tiles, layers),
+    const ground = shareFlat(groundTiles(tiles, layers)),
+      coarse = wide && { ...wide, tiles: shareFlat(wide.tiles) },
+      covers = obstacles.active
+        ? { ...layers, surface: null, trees: layers.trees && shareFlat(layers.trees) }
+        : null,
       setup = {
         a,
         b,
         opts,
         step: step(),
-        layers: obstacles.active ? { ...layers, surface: null } : null,
+        layers: covers,
         tiles: ground,
-        wide,
+        wide: coarse,
       },
+      bytes =
+        mapBytes(ground, coarse?.tiles, covers?.buildings, covers?.trees) +
+        (covers?.canopy?.data?.byteLength ?? 0),
       count = workerCount({
-        bytes:
-          mapBytes(ground, wide?.tiles, layers.buildings, layers.trees) +
-          (layers.canopy?.data?.byteLength ?? 0),
+        bytes,
         cores: navigator.hardwareConcurrency,
         memory: navigator.deviceMemory,
       }),
+      began = performance.now(),
       mine = new CoveragePool(
         () =>
-          new Worker(new URL("./coverage-worker.mjs?v=troposcatter", import.meta.url), {
+          new Worker(new URL("./coverage-worker.mjs?v=gpu-paths", import.meta.url), {
             type: "module",
           }),
-        opts.model === "terrain" ? count : 1, // the other models are quick
+        count,
+        gpuWorkers(bytes),
       );
     pool = mine;
     mine
       .run(setup, passes, (pass, start, result, used) => {
         if (id !== job) return;
+        workers = mine.workers.length;
+        gpuNote = mine.note;
         const { scale } = passes[pass],
           size = result.state.length;
         target.merge(passes[pass], start, result);
         left[pass] -= size;
         // Show each finished level, and long ones on the way.
-        if (!left[pass] || performance.now() - drawnAt > 2000) {
+        const now = performance.now();
+        if (!left[pass] || now - drawnAt > pause) {
           renderCoverage();
           drawnAt = performance.now();
+          pause = Math.max(500, 10 * (drawnAt - now));
         }
         finished += size;
-        engine = used;
+        engines.add(used);
         $("progress").value = finished / total;
         $("mapNote").textContent =
-          engine +
-          " · QL" +
+          [...engines].sort().reverse().join(" + ") +
+          " (" +
+          workers +
+          " workers) · QL" +
           quality(scale) +
           " · " +
           Math.round((finished / total) * 100) +

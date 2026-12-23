@@ -2,17 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Worker } from "node:worker_threads";
 import { calculate } from "../src/coverage.mjs";
-import { CoveragePool, chunkSize, mapBytes, workerCount } from "../src/coverage-pool.mjs";
+import {
+  CoveragePool,
+  chunkSize,
+  gpuWorkers,
+  mapBytes,
+  shareFlat,
+  workerCount,
+} from "../src/coverage-pool.mjs";
 import { mercator, terrainSampler } from "../src/terrain.mjs";
 
 const MB = 2 ** 20;
 test("Workers: one core stays free, and the copies of the tiles must fit", () => {
   assert.equal(workerCount({ bytes: 10 * MB, cores: 8 }), 7);
-  assert.equal(workerCount({ bytes: 10 * MB, cores: 32 }), 8);
+  assert.equal(workerCount({ bytes: 10 * MB, cores: 64 }), 32);
   assert.equal(workerCount({ bytes: 10 * MB, cores: 1 }), 1);
-  assert.equal(workerCount({ bytes: 190 * MB, cores: 8 }), 4);
-  assert.equal(workerCount({ bytes: 900 * MB, cores: 8 }), 1);
-  assert.equal(workerCount({ bytes: 50 * MB, cores: 8, memory: 2 }), 5);
+  // A long link with 16 cores: all but one of them.
+  assert.equal(workerCount({ bytes: 210 * MB, cores: 16, memory: 8 }), 15);
+  assert.equal(workerCount({ bytes: 200 * MB, cores: 16 }), 10);
+  assert.equal(workerCount({ bytes: 5000 * MB, cores: 8, memory: 8 }), 1);
+  assert.equal(workerCount({ bytes: 100 * MB, cores: 16, memory: 2 }), 10);
   assert.equal(workerCount({ bytes: 0, cores: undefined }), 3);
   assert.equal(mapBytes(new Map([["a", new Float32Array(4)]]), null, undefined), 16);
   assert.equal(
@@ -20,10 +29,35 @@ test("Workers: one core stays free, and the copies of the tiles must fit", () =>
     8,
   );
 });
-test("Chunks are small enough to share out, and large enough to be worth a message", () => {
-  assert.equal(chunkSize(100, 4), 1024);
-  assert.equal(chunkSize(100000, 4), 3125);
-  assert.equal(chunkSize(6e6, 7), 16384);
+test("GPU workers: up to four, while their copies fit in graphics memory", () => {
+  assert.equal(gpuWorkers(0), 4);
+  assert.equal(gpuWorkers(210 * MB), 4);
+  assert.equal(gpuWorkers(400 * MB), 2);
+  assert.equal(gpuWorkers(3000 * MB), 1);
+});
+test("Flat tiles of the same height are one array, also after copying them", () => {
+  const flat = (h) => new Float32Array(16).fill(h),
+    hilly = Float32Array.from({ length: 16 }, (_, i) => i),
+    tiles = new Map([["1/1", flat(0)], ["1/2", flat(0)], ["1/3", flat(5)], ["1/4", hilly], ["1/5", null]]),
+    shared = shareFlat(tiles);
+  assert.deepEqual(shared, tiles);
+  assert.equal(shared.get("1/1"), shared.get("1/2"));
+  assert.equal(shared.get("1/4"), hilly);
+  assert.equal(mapBytes(shared), 3 * 64);
+  assert.equal(mapBytes(structuredClone(shared)), 3 * 64);
+  assert.equal(shareFlat(undefined).size, 0);
+});
+test("Chunks follow the speed of a worker and end together", () => {
+  const left = 1e6;
+  assert.equal(chunkSize({ rate: 0, all: 0, left }), 256);
+  assert.equal(chunkSize({ rate: 0, all: 0, left, gpu: true }), 4096);
+  assert.equal(chunkSize({ rate: 0, all: 0, left: 10 }), 10);
+  // A quarter of a second each, whatever the speed.
+  assert.equal(chunkSize({ rate: 1, all: 101, left }), 250);
+  assert.equal(chunkSize({ rate: 100, all: 101, left }), 25000);
+  // 100 ms of work left for all: a slow worker takes no more than its share.
+  assert.equal(chunkSize({ rate: 1, all: 101, left: 10100 }), 100);
+  assert.equal(chunkSize({ rate: 100, all: 101, left: 1 }), 1);
 });
 
 const a = { lat: 0, lon: 0, agl: 12, txPower: 30, gain: 4, lnaGain: 12, freq: 915, sensitivity: -120 };
@@ -105,5 +139,14 @@ test("An error in a worker rejects the run", async () => {
 test("Nothing to calculate resolves without workers", async () => {
   const pool = new CoveragePool(() => assert.fail("no worker needed"), 4);
   await pool.run(setup, [], () => {});
+  assert.equal(pool.workers.length, 0);
+});
+test("Stopping while workers start does not create more", async () => {
+  let created = 0;
+  const pool = new CoveragePool(() => (created++, worker()), 4);
+  pool.run(setup, [{ positions: positions(5000) }], () => {});
+  pool.stop();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(created, 1);
   assert.equal(pool.workers.length, 0);
 });

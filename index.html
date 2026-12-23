@@ -20,7 +20,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=troposcatter"></script>
+    <script type="module" src="./src/app.mjs?v=gpu-paths"></script>
   </head>
   <body>
     <header>
@@ -279,6 +279,7 @@
     <footer>
       <span id="systemStatus" role="status">Initializing</span
       ><span id="zoomStatus">Zoom —</span
+      ><span id="computeStatus"></span
       ><span
         >Map: OpenFreeMap / OpenStreetMap · Elevation / imagery:
         <a

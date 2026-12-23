@@ -1,5 +1,5 @@
-import { RAY, obstruction, reduceProfiles, refractivity, treeReach } from "./diffraction.mjs?v=troposcatter";
-import { longleyRice } from "./itm.mjs?v=troposcatter";
+import { RAY, obstruction, reduceProfiles, refractivity, treeReach } from "./diffraction.mjs?v=gpu-paths";
+import { longleyRice } from "./itm.mjs?v=gpu-paths";
 export const R = 6371008.8,
   C = 299792458;
 export const rad = (d) => (d * Math.PI) / 180,
