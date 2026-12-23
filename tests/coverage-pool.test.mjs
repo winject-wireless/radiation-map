@@ -150,3 +150,36 @@ test("Stopping while workers start does not create more", async () => {
   assert.equal(created, 1);
   assert.equal(pool.workers.length, 0);
 });
+test("A worker that leaves the GPU gets small chunks until its own speed is known", async () => {
+  // Two chunks on the GPU, 1000 cells per ms, then the CPU with 1 cell per ms.
+  const chunks = [];
+  const fake = () => {
+    const w = {
+      terminate() {},
+      postMessage({ setup, chunk }) {
+        if (setup) return queueMicrotask(() => w.onmessage({ data: { ready: true, gpu: true, note: "" } }));
+        const cells = chunk.positions.length / 2,
+          stays = chunks.length < 1;
+        chunks.push({ cells, gpu: chunk.gpu });
+        setTimeout(() =>
+          w.onmessage({ data: { done: true, ms: chunk.gpu ? cells / 1000 : cells, gpu: stays } }),
+        );
+      },
+    };
+    return w;
+  };
+  await new CoveragePool(fake, 1).run(setup, [{ positions: positions(300000) }], () => {});
+  const cpu = chunks.filter((c) => !c.gpu),
+    gpu = chunks.filter((c) => c.gpu);
+  assert.ok(gpu.some((c) => c.cells > 100000), "large chunk for the GPU");
+  assert.ok(cpu.length > 2, "the rest on the CPU");
+  assert.ok(cpu.every((c) => c.cells <= 256), "no GPU sized chunk without the GPU");
+});
+test("The GPU text tells a late start from a failure", () => {
+  const text = (state, used = false) => Object.assign(new CoveragePool(null, 1), state).gpuText(used);
+  assert.equal(text({ note: "nvidia", ready: true }, true), "GPU: nvidia");
+  assert.equal(text({ note: "no WebGPU" }), "GPU off: no WebGPU");
+  assert.match(text({}), /before it had started/);
+  assert.match(text({ note: "nvidia", ready: true }), /before it had started/);
+  assert.match(text({ note: "nvidia", ready: true, failed: true }), /nvidia failed/);
+});

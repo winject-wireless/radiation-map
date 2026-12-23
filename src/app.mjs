@@ -695,12 +695,8 @@ function renderResult(res) {
   $("linkStatus").textContent = "Model estimate · not measured";
   drawProfile();
 }
-// What the last coverage run used, in the footer. gpuNote: name of the GPU, or why there is none.
-let gpuNote = "";
-function showCompute(cells, engines, workers, ms) {
-  let gpu = "GPU: " + gpuNote;
-  if ($("model").value !== "terrain") gpu = "GPU not needed";
-  else if (!engines.has("WebGPU")) gpu = "GPU off: " + (gpuNote || "failed");
+// What the last coverage run used, in the footer.
+function showCompute(cells, gpu, workers, ms) {
   $("computeStatus").textContent = [
     cells.toLocaleString("en") + " cells in " + f(ms / 1000) + " s",
     workers + (workers === 1 ? " worker" : " workers"),
@@ -1485,7 +1481,13 @@ async function runCoverage() {
     const finish = () => {
       target.finished = run;
       renderCoverage();
-      if (total) showCompute(total, engines, workers, performance.now() - began);
+      if (total)
+        showCompute(
+          total,
+          opts.model === "terrain" ? mine.gpuText(engines.has("WebGPU")) : "GPU not needed",
+          workers,
+          performance.now() - began,
+        );
       stopJob();
       $("mapNote").textContent = "";
     };
@@ -1529,7 +1531,6 @@ async function runCoverage() {
       .run(setup, passes, (pass, start, result, used) => {
         if (id !== job) return;
         workers = mine.workers.length;
-        gpuNote = mine.note;
         const { scale } = passes[pass],
           size = result.state.length;
         target.merge(passes[pass], start, result);

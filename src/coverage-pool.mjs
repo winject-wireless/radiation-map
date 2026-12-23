@@ -69,6 +69,8 @@ export class CoveragePool {
     this.gpus = gpus;
     this.workers = [];
     this.note = ""; // name of the GPU, or why there is none
+    this.ready = false; // whether the first worker has a GPU
+    this.failed = false; // whether a GPU stopped or gave other results than the CPU
   }
   // setup is copied to each worker. passes hold positions (u, v pairs) per quality level.
   // onResult(pass, start, result, engine) gets the results of consecutive cells from start in
@@ -101,9 +103,14 @@ export class CoveragePool {
               (rates.length - known.length) * (known.length ? Math.min(...known) : 0),
             size = chunkSize({ rate: rates[i], all, left, gpu: worker.gpu }),
             end = Math.min(sizes[pass], start + size);
-          worker.chunks.push(end - start);
+          worker.chunks.push({ cells: end - start, gpu: !!worker.gpu });
           worker.postMessage({
-            chunk: { pass, start, positions: passes[pass].positions.slice(2 * start, 2 * end) },
+            chunk: {
+              pass,
+              start,
+              gpu: !!worker.gpu, // whether its size is meant for the GPU
+              positions: passes[pass].positions.slice(2 * start, 2 * end),
+            },
           });
           left -= end - start;
           start = end;
@@ -113,7 +120,7 @@ export class CoveragePool {
         const i = this.workers.length;
         if (over || this.stopped || !left || i >= this.max) return;
         const worker = this.create();
-        worker.chunks = []; // cells of those it has
+        worker.chunks = []; // those it has
         this.workers.push(worker);
         rates.push(0);
         worker.onerror = (e) => fail(Error(e.message || "Coverage worker unavailable"));
@@ -122,7 +129,10 @@ export class CoveragePool {
           if (data.error) return fail(Error(data.error));
           if (data.ready) {
             worker.gpu = data.gpu;
-            if (!i) this.note = data.note;
+            if (!i) {
+              this.note = data.note;
+              this.ready = data.gpu;
+            }
             feed(worker, i);
             return feed(worker, i);
           }
@@ -134,11 +144,12 @@ export class CoveragePool {
             }
             return;
           }
-          const cells = worker.chunks.shift();
+          const { cells, gpu } = worker.chunks.shift();
           open -= cells;
-          // Without the GPU its speed is another one.
-          rates[i] = data.gpu === worker.gpu ? cells / Math.max(data.ms, 0.1) : 0;
+          this.failed ||= !!data.failed;
           worker.gpu = data.gpu;
+          // Without the GPU its speed is another one.
+          rates[i] = gpu === data.gpu ? cells / Math.max(data.ms, 0.1) : 0;
           if (open) return feed(worker, i);
           over = true;
           this.stop();
@@ -150,6 +161,13 @@ export class CoveragePool {
       };
       add();
     });
+  }
+  // What the run did with the GPU, for the user. used: whether it calculated any cells.
+  gpuText(used) {
+    if (used) return "GPU: " + this.note;
+    if (this.failed) return "GPU off: " + this.note + " failed or differed from the CPU";
+    if (this.note && !this.ready) return "GPU off: " + this.note;
+    return "GPU not used: the run ended before it had started";
   }
   stop() {
     this.stopped = true;
