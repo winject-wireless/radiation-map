@@ -1,4 +1,4 @@
-import { BeamLayer } from "./beams.mjs?v=ground";
+import { BeamLayer, signalRange } from "./beams.mjs?v=depth";
 import * as views from "./profile-view.mjs?v=profile";
 import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
@@ -539,9 +539,12 @@ const beamLayer = new BeamLayer(),
 const peakOf = (s) => (followed(stations.indexOf(s)) >= 0 && aims.get(s)) || s;
 function updateBeams() {
   const directional = stations.filter(hasBeam),
-    // In proportion to the link, which can be a few metres or 100 km long.
-    size = Math.max(5, 0.4 * distance(...pair().map((i) => stations[i])));
-  $("beamsTool").hidden = $("beamsRow").hidden = !directional.length;
+    { valueAsNumber, defaultValue, min, max } = $("beamsLevel"),
+    level = clamp(Number.isFinite(valueAsNumber) ? valueAsNumber : +defaultValue, +min, +max),
+    size = (s) => signalRange(eirp(s), level, frequency() * 1e6),
+    metres = (d) => (d < 1000 ? f(d, d < 10 ? 1 : 0) + " m" : f(d / 1000, d < 1e5 ? 1 : 0) + " km");
+  $("beamsReach").textContent = directional.map((s) => s.name + " " + metres(size(s))).join(" · ");
+  $("beamsTool").hidden = $("beamsRow").hidden = $("beamsEdge").hidden = !directional.length;
   beamLayer.opacity = +$("beamsAlpha").value / 100;
   beamLayer.update(
     $("beams").checked
@@ -551,7 +554,7 @@ function updateBeams() {
           beamH: s.beamH,
           beamV: s.beamV,
           peak: peakOf(s),
-          size,
+          size: size(s),
           height: s.agl,
           amsl: s.reference === "AMSL",
         }))
@@ -1509,7 +1512,7 @@ const FIELDS = [
   ...["metric", "coverageAlpha", "radius", "levels", "gridMin", "gridMax"],
   ...["rssiMin", "rssiMax", "rssiThreshold"],
   ...["useBuildings", "useTrees", "canopyServer", "frequency", "model", "step", "kfactor"],
-  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "beams", "beamsAlpha"],
+  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "beams", "beamsAlpha", "beamsLevel"],
   ...["elevation", "elevationAlpha", "vegetation", "vegetationAlpha"],
 ];
 for (const id of FIELDS) {
@@ -1853,7 +1856,7 @@ for (const id of ["shade", "contours", "terrain3d", "coverageVisible"])
     applyToggles();
     zoomStatus();
   };
-$("beams").onchange = updateBeams;
+$("beams").onchange = $("beamsLevel").oninput = updateBeams;
 const showBeamOpacity = () => ($("beamsOpacity").textContent = $("beamsAlpha").value + "%");
 $("beamsAlpha").oninput = () => {
   showBeamOpacity();

@@ -1,13 +1,17 @@
 // 3D radiation pattern of the directional antennas, drawn on the map with the same beam
-// model as the links (patternLoss in rf.mjs). The distance from the station is the field
-// strength relative to the peak. It shows the shape and direction, not the range. Its size is a
-// length on the ground, so it zooms with the map.
-import { R, patternLoss, rad } from "./rf.mjs?v=beams";
+// model as the links (patternLoss in rf.mjs). The surface is where the signal falls to a chosen
+// level in free space: the distance there is in proportion to the field strength, so the size
+// depends on the EIRP and the frequency and the shape only on the antenna.
+import { C, R, patternLoss, rad } from "./rf.mjs?v=beams";
 import { mercator } from "./terrain.mjs?v=beams";
 
 const FLOOR = Math.sqrt(30 / 12) * 1.02, // beamwidths from the axis to the 30 dB limit
   INNER = 22, // steps from the axis to that limit
   OUTER = 5; // steps over the rest
+
+// Metres to the place where an isotropic receiver gets `level` dBm in free space.
+export const signalRange = (eirp, level, hz) =>
+  (C / (4 * Math.PI * hz)) * 10 ** ((eirp - level) / 20);
 
 // Angles from -end to end in degrees, close together up to `beam`.
 function steps(beam, end) {
@@ -75,6 +79,7 @@ layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec3 pattern;
 uniform mat4 matrix;
+invariant gl_Position;
 out vec3 facing;
 out vec3 value;
 void main() {
@@ -121,12 +126,12 @@ export function placed(m, [x, y, z], s) {
 }
 
 // MapLibre custom layer. update() takes [{ lat, lon, beamH, beamV, peak, size, height, amsl }]
-// with the length of the beam and the antenna height in metres, above ground or, if amsl,
+// with the distance to the surface at the peak and the antenna height in metres, above ground or, if amsl,
 // above sea level.
 export class BeamLayer {
   id = "antenna-beams";
   type = "custom";
-  renderingMode = "2d";
+  renderingMode = "3d"; // depth test against 3D terrain and buildings
   opacity = 0.5; // of the surface, the lines are stronger
   #beams = [];
   #meshes = new Map(); // shape and direction -> buffers
@@ -207,11 +212,8 @@ export class BeamLayer {
       globalThis.devicePixelRatio || 1,
     );
     gl.uniform1f(gl.getUniformLocation(this.#program, "opacity"), this.opacity);
-    // Hills do not hide a beam: its size is not its range.
-    gl.disable(gl.DEPTH_TEST);
-    gl.enable(gl.CULL_FACE);
-    gl.frontFace(gl.CCW);
-    for (const beam of this.#beams) {
+    gl.disable(gl.CULL_FACE);
+    const drawn = this.#beams.map((beam) => {
       const [key, mesh] = this.#mesh(beam),
         { u, v } = mercator(beam),
         // Null without 3D terrain. The map is flat at height 0 then.
@@ -219,14 +221,18 @@ export class BeamLayer {
         height = beam.amsl ? (ground === null ? 0 : beam.height) : (ground ?? 0) + beam.height,
         metre = 1 / (2 * Math.PI * R * Math.cos(rad(beam.lat))); // in Mercator units
       used.add(key);
-      gl.uniformMatrix4fv(
-        gl.getUniformLocation(this.#program, "matrix"),
-        false,
+      return [
+        mesh,
         placed(defaultProjectionData.mainMatrix, [u, v, height * metre], beam.size * metre),
-      );
-      gl.bindVertexArray(mesh.array);
-      for (const face of [gl.FRONT, gl.BACK]) {
-        gl.cullFace(face); // the far side first, then the near side over it
+      ];
+    });
+    // The depth of all beams first, then the color where nothing is nearer. So a far side,
+    // another beam or anything behind a hill does not show through.
+    for (const visible of [false, true]) {
+      gl.colorMask(visible, visible, visible, visible);
+      for (const [mesh, matrix] of drawn) {
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.#program, "matrix"), false, matrix);
+        gl.bindVertexArray(mesh.array);
         gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
       }
     }

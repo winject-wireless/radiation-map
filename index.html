@@ -26,7 +26,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=opacity" />
+    <link rel="stylesheet" href="./style.css?v=depth" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -35,7 +35,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=ground"></script>
+    <script type="module" src="./src/app.mjs?v=depth"></script>
   </head>
   <body>
     <header>
@@ -68,6 +68,7 @@
           <button id="addStation">+ Station</button><button id="fit" title="Fit all stations">Fit map</button>
         </div>
         <label class="opacity" id="beamsRow" hidden>Beam opacity<input autocomplete="off" id="beamsAlpha" type="range" min="0" max="100" value="50" /><output id="beamsOpacity"></output></label>
+        <label class="opacity" id="beamsEdge" title="The beam ends where an isotropic receiver (0 dBi) gets this signal in free space, without terrain, buildings or trees" hidden>Beam edge at<input autocomplete="off" id="beamsLevel" type="number" min="-150" max="30" step="1" value="-70" /><span>dBm</span><output id="beamsReach"></output></label>
         <div id="stations"></div>
         </div>
         <section class="tabpanel" id="panel-coverage" role="tabpanel" aria-labelledby="tab-coverage" data-panel="coverage">

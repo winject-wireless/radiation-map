@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NUMBERS, beamMesh, direction, placed } from "../src/beams.mjs";
-import { beamLoss, deg } from "../src/rf.mjs";
+import { NUMBERS, beamMesh, direction, placed, signalRange } from "../src/beams.mjs";
+import { beamLoss, deg, fspl } from "../src/rf.mjs";
 
 const near = (a, b, limit = 1e-9) => assert.ok(Math.abs(a - b) <= limit, `${a} is not ${b}`);
 
@@ -54,4 +54,13 @@ test("placing moves, scales and points north up the map", () => {
   const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     m = placed(one, [0.5, 0.25, 0.125], 2);
   [2, 0, 0, 0, 0, -2, 0, 0, 0, 0, 2, 0, 0.5, 0.25, 0.125, 1].forEach((x, i) => near(m[i], x));
+});
+
+test("the edge of a beam has the chosen signal in free space", () => {
+  const range = signalRange(31, -30, 915e6);
+  near(range, 29.25, 0.05);
+  near(31 - fspl(range, 915e6), -30);
+  near(signalRange(31, -50, 915e6) / range, 10);
+  // 10 dB off the peak, the surface is where the weaker signal has the same level.
+  near(31 - 10 - fspl(range * 10 ** (-10 / 20), 915e6), -30);
 });

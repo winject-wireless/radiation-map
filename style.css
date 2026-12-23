@@ -1407,6 +1407,14 @@ label.opacity {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+#beamsEdge input {
+  flex: 0 0 64px;
+  height: auto;
+  padding: 3px 6px;
+}
+#beamsEdge output {
+  flex: 1;
+}
 /* The beam button still fits in one row on a narrow phone. */
 @media (max-width: 400px) {
   .map-tools:has(#beamsTool:not([hidden])) select {
