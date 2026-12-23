@@ -67,6 +67,21 @@ test("Coverage matches point model including diffraction and EIRP", async () => 
   ])
     assert.ok(Math.abs(result[name][1] - expected) < 0.0001, name);
 });
+test("Coverage matches point model beyond the horizon, where scatter carries the signal", async () => {
+  const from = { ...a, lat: 20 },
+    p = { ...b, lat: 21, lon: 0.9 };
+  const { ab, ba } = link(
+    profilePoints(from, p, 200).map((q) => ({ ...q, h: 0 })),
+    from,
+    p,
+    config.opts,
+  );
+  assert.ok(ab.scattered && ba.scattered);
+  const positions = Float64Array.from(place(p)),
+    result = await run({ a: from, positions, step: 200 }, () => 0);
+  assert.ok(Math.abs(result.outgoing[0] - ab.rx) < 0.001);
+  assert.ok(Math.abs(result.incoming[0] - ba.rx) < 0.001);
+});
 test("GPU results are used only when they agree with the CPU", async () => {
   const cpu = await run({}, at(sample)),
     right = async (samples, rays) =>
@@ -82,6 +97,15 @@ test("GPU results are used only when they agree with the CPU", async () => {
     assert.equal(result.engine, engine);
     result.outgoing.forEach((x, i) => assert.ok(Math.abs(x - cpu.outgoing[i]) < 0.01));
   }
+});
+test("Scatter does not hide GPU errors behind the horizon", async () => {
+  const gpu = async (samples, rays) => {
+      const r = Float32Array.from(reduceProfiles(samples, Float64Array.from(rays)));
+      return r.map((x, i) => (i % 12 === 3 || i % 12 === 4 ? x - 30 : x)); // smooth surface
+    },
+    positions = Float64Array.from(place({ lat: 0.001, lon: 1.35 })),
+    result = await run({ positions, step: 200 }, () => 0, gpu);
+  assert.equal(result.engine, "CPU");
 });
 test("Missing terrain, blocked antennas and missing obstacles are told apart", async () => {
   const missing = await run({}, at((p) => (p.lon > 0.005 ? NaN : 10)));

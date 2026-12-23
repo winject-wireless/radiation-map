@@ -5,8 +5,14 @@
 // (ground and roofs) and over the top profile (with trees). Trees let a part of the signal
 // through, by the Weissberger model for the metres of canopy on the path.
 //
+// Far beyond the horizon the air scatters more signal over the obstacles than bends around
+// them. This is the troposcatter part of ITU-R P.1812, combined with the diffraction as there.
+// Low antennas get less of it, see lowAntennaLoss().
+//
 // The work per profile point does not depend on frequency or radios. reduceProfiles() does
 // it on the CPU and SHADER on the GPU, with the same numbers. obstruction() does the rest.
+
+import { h0Function } from "./itm.mjs?v=troposcatter";
 
 // A ray is one path: first sample, number of segments, length d in m, d / (2 k R),
 // antenna altitudes at both ends, ground elevations at both ends, reach at both
@@ -267,8 +273,81 @@ function groundLoss(d, h1, h2, ae, hz) {
   }
   return Math.max(0, sphere - bullington(knifeLoss(v), d));
 }
+// Sea-level refractivity of the air in N-units by latitude. P.1812 reads it from a world map.
+// This is a straight line between the reference atmospheres of ITU-R P.835 (low, middle and
+// high latitude, mean of summer and winter). Deserts are lower, humid coasts can be higher.
+const AIR = [
+  [15, 374],
+  [35, 331],
+  [60, 320],
+];
+export function refractivity(lat) {
+  const x = Math.abs(lat);
+  if (x <= AIR[0][0]) return AIR[0][1];
+  for (let i = 1; i < AIR.length; i++) {
+    const [[x0, n0], [x1, n1]] = [AIR[i - 1], AIR[i]];
+    if (x < x1) return n0 + ((n1 - n0) * (x - x0)) / (x1 - x0);
+  }
+  return AIR.at(-1)[1];
+}
+// Troposcatter loss of ITU-R P.1812 for half of the time, in dB above free space, which
+// takes the distance out of it. angle: between the rays from both antennas to their horizons,
+// in rad. air: refractivity in N-units.
+export function scatterLoss(angle, hz, air) {
+  const f = hz / 1e9;
+  return (
+    190.1 - 92.45 + 5 * Math.log10(f) - 2.5 * Math.log10(f / 2) ** 2 + 573 * angle - 0.15 * air
+  );
+}
+// What low antennas lose at scatter, in dB: near the horizon the ground takes away the signal
+// at grazing angles. P.1812 leaves it out, so scatter would start at full strength right behind
+// the horizon. This is the frequency gain function of NBS Technical Note 101 as Longley-Rice has
+// it, without its small correction for unequal paths. crossing: height in m where the rays meet.
+export function lowAntennaLoss(angle, crossing, heights, hz, air) {
+  const [r1, r2] = heights.map((h) => ((4 * Math.PI * hz) / 299792458) * angle * h),
+    eta =
+      (crossing / 1755.6) *
+      (1 +
+        (0.031 - air * 2.32e-3 + air ** 2 * 5.67e-6) *
+          Math.exp(-(Math.min(1.7, crossing / 8e3) ** 6))),
+    high = (h0Function(r1, eta) + h0Function(r2, eta)) / 2;
+  if (eta >= 1) return high;
+  const low =
+    10 *
+    Math.log10(
+      (((1 + Math.SQRT2 / r1) * (1 + Math.SQRT2 / r2)) ** 2 * (r1 + r2)) /
+        (r1 + r2 + 2 * Math.SQRT2),
+    );
+  return Math.max(0, eta * high + (1 - eta) * low);
+}
+// Loss in dB for the 5 numbers of one profile: with scatter, by diffraction only, and whether
+// most of the signal is scattered. Without path.air there is no scatter.
+function terrainLoss(r, at, path, hz) {
+  const { d, zA, zB, air } = path,
+    bent = diffraction(r, at, path, hz),
+    // Angles of both rays above the direct line. The slopes include the curved ground.
+    up = r[at + 1] - (zB - zA) / d,
+    down = r[at + 2] + (zB - zA) / d;
+  if (!air || !(up > 0 && down > 0)) return { loss: bent, bent, scattered: false };
+  const angle = up + down,
+    scatter =
+      scatterLoss(angle, hz, air) +
+      lowAntennaLoss(angle, (d * up * down) / angle, smoothHeights(r, at, path), hz, air),
+    best = Math.min(bent, scatter);
+  return {
+    loss: best - 5 * Math.log10(1 + 10 ** (-0.2 * Math.abs(bent - scatter))),
+    bent,
+    scattered: scatter < bent,
+  };
+}
+// Antenna heights above the smooth surface. One on the ground still has about a centimetre.
+const smoothHeights = (r, at, { zA, zB }) => [
+  Math.max(0.01, zA - r[at + 3]),
+  Math.max(0.01, zB - r[at + 4]),
+];
 // Delta-Bullington loss in dB for the 5 numbers of one profile.
-function diffraction(r, at, { d, zA, zB, ae }, hz) {
+function diffraction(r, at, path, hz) {
+  const { d, zA, zB, ae } = path;
   const w = 299792458 / hz,
     slopeA = r[at + 1],
     slopeB = r[at + 2];
@@ -279,9 +358,7 @@ function diffraction(r, at, { d, zA, zB, ae }, hz) {
       (zA + slopeA * x - (zA * (d - x) + zB * x) / d) *
       Math.sqrt((2 * d) / (w * x * (d - x)));
   }
-  // An antenna on the ground still has a height of about a centimetre.
-  const h1 = Math.max(0.01, zA - r[at + 3]),
-    h2 = Math.max(0.01, zB - r[at + 4]);
+  const [h1, h2] = smoothHeights(r, at, path);
   return bullington(knifeLoss(v), d) + groundLoss(d, h1, h2, ae, hz);
 }
 // Weissberger's modified exponential decay for trees in leaf, in dB. Made for 230 MHz to
@@ -291,16 +368,24 @@ export function foliageLoss(depth, hz) {
   return depth < 14 ? 0.45 * f * depth : 1.33 * f * depth ** 0.588;
 }
 // Losses in dB above free space at one frequency from the result of ray i. second: use the
-// second frequency of the ray. Returns { solid, trees, depth }: loss of ground and roofs,
-// what trees add, and the metres of trees on the path.
+// second frequency of the ray. path: { d, zA, zB, ae, air }, air from refractivity().
+// Returns { solid, trees, depth, scattered, bent }: loss of ground and roofs with scatter in
+// the air, what trees add, the metres of trees on the path, whether scatter carries most, and
+// the loss of ground and roofs by diffraction only.
 // Signals over and through the trees add up in power. The sum lies between no trees (thin
 // canopy) and solid trees (deep canopy).
 export function obstruction(result, i, path, hz, second = false) {
   const at = i * RESULT,
-    solid = diffraction(result, at, path, hz),
+    { loss: solid, bent, scattered } = terrainLoss(result, at, path, hz),
     depth = result[at + (second ? 11 : 10)];
-  if (!(depth > 0)) return { solid, trees: 0, depth: 0 };
-  const over = 10 ** (Math.min(0, solid - diffraction(result, at + 5, path, hz)) / 10),
+  if (!(depth > 0)) return { solid, trees: 0, depth: 0, scattered, bent };
+  const over = 10 ** (Math.min(0, solid - terrainLoss(result, at + 5, path, hz).loss) / 10),
     through = 10 ** (-foliageLoss(depth, hz) / 10);
-  return { solid, trees: -10 * Math.log10(over + through * (1 - over)) || 0, depth };
+  return {
+    solid,
+    trees: -10 * Math.log10(over + through * (1 - over)) || 0,
+    depth,
+    scattered,
+    bent,
+  };
 }

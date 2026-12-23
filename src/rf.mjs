@@ -1,5 +1,5 @@
-import { RAY, obstruction, reduceProfiles, treeReach } from "./diffraction.mjs?v=canopy-server";
-import { longleyRice } from "./itm.mjs?v=canopy-server";
+import { RAY, obstruction, reduceProfiles, refractivity, treeReach } from "./diffraction.mjs?v=troposcatter";
+import { longleyRice } from "./itm.mjs?v=troposcatter";
 export const R = 6371008.8,
   C = 299792458;
 export const rad = (d) => (d * Math.PI) / 180,
@@ -152,14 +152,14 @@ function obstructions({ d, zA, zB, points }, a, b, k) {
   ray.set([0, points.length - 1, d, d / (2 * R * k), zA, zB, points[0].h, points.at(-1).h]);
   ray.set([treeReach(hzA), treeReach(hzB)], 8);
   const result = reduceProfiles(samples, ray),
-    path = { d, zA, zB, ae: R * k };
+    path = { d, zA, zB, ae: R * k, air: refractivity((a.lat + b.lat) / 2) };
   return [obstruction(result, 0, path, hzA), obstruction(result, 0, path, hzB, true)];
 }
 // The loss of the terrain by a second model where ground or roofs block the line of sight:
 // undefined where they do not, null where that model does not apply. See itm.mjs. The loss
-// of trees is not part of it. diffraction: the loss by the first model. Up to the horizon of
-// a smooth Earth, Longley-Rice sees the terrain as roughness and misses a single roof or
-// narrow ridge. It does not count there if it finds less loss than the first model.
+// of trees is not part of it. diffraction: the loss by the first model without scatter. Up to
+// the horizon of a smooth Earth, Longley-Rice sees the terrain as roughness and misses a single
+// roof or narrow ridge. It does not count there if it finds less loss than this diffraction.
 function secondOpinion({ d, zA, zB, points }, hz, k, diffraction) {
   const solid = points.map((p, i) =>
     i && i < points.length - 1 ? p.h + (p.roof ?? Math.max(0, p.obstacle || 0)) : p.h,
@@ -186,14 +186,14 @@ function oneWay(g, a, b, extra, k, reverse) {
     }
   }
   const free = fspl(g.slant, hz),
-    { solid: diff, trees, depth, itm } = extra,
+    { solid: diff, trees, depth, scattered, itm } = extra,
     loss = free + diff + trees;
   const el = elevation(end - start, g.d, k);
   const pattern =
     beamLoss(a, b, el, aim(a, start, k)) +
     beamLoss(b, a, elevation(start - end, g.d, k), aim(b, end, k));
   const rx = eirp(a) - loss - pattern + receiveGain(b),
-    // The same link with the loss of the second model in place of the diffraction.
+    // The same link with the loss of the second model in place of diffraction and scatter.
     other = itm && {
       ...itm,
       rx: rx + diff - itm.loss,
@@ -207,7 +207,8 @@ function oneWay(g, a, b, extra, k, reverse) {
     margin: rx - b.sensitivity,
     loss,
     free,
-    diff, // diffraction over ground and roofs
+    diff, // ground and roofs: diffraction and scatter in the air
+    scattered, // scatter carries more than diffraction
     trees, // added by trees
     depth, // metres of trees on the path
     itm: other, // rx, margin, loss and diff by Longley-Rice, see secondOpinion
@@ -227,11 +228,11 @@ export function link(profile, a, b, { model = "terrain", k = 4 / 3 } = {}) {
     return null;
   const g = geometry(profile, a, b, k);
   if (g.zA < profile[0].h || g.zB < profile.at(-1).h) return null;
-  const none = { solid: 0, trees: 0, depth: 0 },
+  const none = { solid: 0, trees: 0, depth: 0, scattered: false },
     [out, back] = model === "terrain" ? obstructions(g, a, b, k) : [none, none];
   if (model === "terrain") {
-    out.itm = secondOpinion(g, a.freq * 1e6, k, out.solid);
-    back.itm = a.freq === b.freq ? out.itm : secondOpinion(g, b.freq * 1e6, k, back.solid);
+    out.itm = secondOpinion(g, a.freq * 1e6, k, out.bent);
+    back.itm = a.freq === b.freq ? out.itm : secondOpinion(g, b.freq * 1e6, k, back.bent);
   }
   return {
     g,

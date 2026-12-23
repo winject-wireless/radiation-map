@@ -20,7 +20,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=toggles"></script>
+    <script type="module" src="./src/app.mjs?v=troposcatter"></script>
   </head>
   <body>
     <header>
@@ -87,7 +87,7 @@
           ><progress id="progress" max="1" value="0" hidden></progress>
         </section>
         <section>
-          <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Diffraction over several obstacles (ITU-R P.526 delta-Bullington), including low antennas over curved ground. Where ground or roofs block a link of 1 km or more, a second estimate by Longley–Rice (NTIA ITM) is shown as a range. The difference shows how uncertain the loss is; the coverage map uses P.526 only. Trees let part of the signal through, by the metres of canopy on the path. No multipath. RSSI = TX power + antenna gain at both ends − losses + LNA gain. LNA noise figure is not modeled. An isotropic antenna has its full gain in every direction. For a directional antenna the gain is the peak value; horizontal and vertical beamwidths add reciprocal roll-off. AMSL follows the DEM datum. Where the elevation is a surface model, the ground under trees is lowered by 40% of the canopy height. Buildings may still be counted twice. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
+          <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Diffraction over several obstacles (ITU-R P.526 delta-Bullington), including low antennas over curved ground. Where ground or roofs block a link of 1 km or more, a second estimate by Longley–Rice (NTIA ITM) is shown next to it: ITU is the model of the coverage map, L–R is Longley–Rice. The difference shows how uncertain the loss is. Far beyond the horizon, scatter in the air (ITU-R P.1812) carries more signal than diffraction and is included; above 6 GHz it is too optimistic. Ducting over warm sea can be much stronger and is not modeled. Trees let part of the signal through, by the metres of canopy on the path. No multipath. RSSI = TX power + antenna gain at both ends − losses + LNA gain. LNA noise figure is not modeled. An isotropic antenna has its full gain in every direction. For a directional antenna the gain is the peak value; horizontal and vertical beamwidths add reciprocal roll-off. AMSL follows the DEM datum. Where the elevation is a surface model, the ground under trees is lowered by 40% of the canopy height. Buildings may still be counted twice. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
 <details class="obstacles"><summary>Buildings &amp; vegetation</summary>
           <label class="check"><input autocomplete="off" id="useBuildings" type="checkbox" checked>OSM buildings</label>
           <label class="check"><input autocomplete="off" id="useTrees" type="checkbox" checked>Meta tree canopy</label>
@@ -193,7 +193,7 @@
               <div id="marginAB" class="margin">Margin — dB</div>
               <div id="budgetAB" class="meta">EIRP —</div>
               <div id="lossAB" class="meta">Path loss —</div>
-              <div id="itmAB" class="meta" title="A second model for paths blocked by ground or roofs, from 1 km and with antennas 0.5 to 3000 m above ground. Not valid where it misses a single narrow obstacle. It replaces the diffraction loss, trees stay the same. Outside its usual range: often because a hill or roof is close to an antenna."></div>
+              <div id="itmAB" class="meta" title="A second model for paths blocked by ground or roofs, from 1 km and with antennas 0.5 to 3000 m above ground. Not valid where it misses a single narrow obstacle. It replaces the terrain loss, trees stay the same. Outside its usual range: often because a hill or roof is close to an antenna."></div>
               <div class="angles" title="Direction to aim the antenna. Azimuth is clockwise from true north. Elevation includes Earth curvature and the k-factor.">
                 <span><svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="11"/><path class="tick" d="M0-11v4"/><path id="azNeedleAB" class="needle" d="M0 7V-7M-3-3.5 0-7 3-3.5"/></svg><span>Azimuth <b id="azAB">—</b></span></span>
                 <span><svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="11"/><path class="tick" d="M-11 0H11"/><path id="elNeedleAB" class="needle" d="M-7 0H7M3.5-3 7 0 3.5 3"/></svg><span>Elevation <b id="elAB">—</b></span></span>
@@ -207,7 +207,7 @@
               <div id="marginBA" class="margin">Margin — dB</div>
               <div id="budgetBA" class="meta">EIRP —</div>
               <div id="lossBA" class="meta">Path loss —</div>
-              <div id="itmBA" class="meta" title="A second model for paths blocked by ground or roofs, from 1 km and with antennas 0.5 to 3000 m above ground. Not valid where it misses a single narrow obstacle. It replaces the diffraction loss, trees stay the same. Outside its usual range: often because a hill or roof is close to an antenna."></div>
+              <div id="itmBA" class="meta" title="A second model for paths blocked by ground or roofs, from 1 km and with antennas 0.5 to 3000 m above ground. Not valid where it misses a single narrow obstacle. It replaces the terrain loss, trees stay the same. Outside its usual range: often because a hill or roof is close to an antenna."></div>
               <div class="angles" title="Direction to aim the antenna. Azimuth is clockwise from true north. Elevation includes Earth curvature and the k-factor.">
                 <span><svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="11"/><path class="tick" d="M0-11v4"/><path id="azNeedleBA" class="needle" d="M0 7V-7M-3-3.5 0-7 3-3.5"/></svg><span>Azimuth <b id="azBA">—</b></span></span>
                 <span><svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="11"/><path class="tick" d="M-11 0H11"/><path id="elNeedleBA" class="needle" d="M-7 0H7M3.5-3 7 0 3.5 3"/></svg><span>Elevation <b id="elBA">—</b></span></span>

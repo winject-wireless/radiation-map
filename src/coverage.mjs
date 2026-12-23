@@ -4,18 +4,19 @@ import {
   link,
   interpolate,
   R,
-} from "./rf.mjs?v=canopy-server";
+} from "./rf.mjs?v=troposcatter";
 import {
   RAY,
   RESULT,
   SHADER,
   obstruction,
   reduceProfiles,
+  refractivity,
   treeReach,
-} from "./diffraction.mjs?v=canopy-server";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=canopy-server";
-import { mercator, unproject } from "./terrain.mjs?v=canopy-server";
-import { obstructionSampler } from "./obstacles.mjs?v=canopy-server";
+} from "./diffraction.mjs?v=troposcatter";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=troposcatter";
+import { mercator, unproject } from "./terrain.mjs?v=troposcatter";
+import { obstructionSampler } from "./obstacles.mjs?v=troposcatter";
 
 // Reduces terrain profiles on the GPU like reduceProfiles(). Frequencies and EIRP budgets stay
 // in the shared CPU model. null without WebGPU.
@@ -78,7 +79,7 @@ export async function accelerator() {
 }
 // Whether GPU results give the losses of the CPU, for up to 64 rays of a batch. Browsers and
 // drivers differ, so each run checks its own. Rounding may move a point of trees across the
-// limit, so single rays may differ.
+// limit, so single rays may differ. Without scatter, which would hide errors behind the horizon.
 function agrees(result, samples, rays, k, hz) {
   const count = rays.length / RAY,
     every = Math.ceil(count / 64);
@@ -231,7 +232,13 @@ export async function calculate(config, ground, gpu, onBatch) {
         p,
         { model: "free", k: opts.k },
       );
-      const path = { d, zA: altitude(a, h0), zB: altitude(p, h), ae: R * opts.k },
+      const path = {
+          d,
+          zA: altitude(a, h0),
+          zB: altitude(p, h),
+          ae: R * opts.k,
+          air: refractivity((a.lat + p.lat) / 2),
+        },
         extra = (hz, second) => {
           if (opts.model !== "terrain") return 0;
           const { solid, trees } = obstruction(reduced, j, path, hz, second);
