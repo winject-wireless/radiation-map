@@ -1101,7 +1101,17 @@ function initMap() {
       ...cleanView(saved.view, { center: [123.855, 9.64], zoom: 11.8 }),
       maxZoom: 19,
       renderWorldCopies: false,
+      attributionControl: false,
     });
+    // Credits stay behind the (i) button until it is tapped, at every width.
+    const credits = new maplibregl.AttributionControl({ compact: true });
+    map.addControl(credits, "bottom-right");
+    const closeCredits = () => {
+      credits._container?.removeAttribute("open");
+      credits._container?.classList.remove("maplibregl-compact-show");
+    };
+    closeCredits();
+    map.once("load", closeCredits);
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     map.addControl(
       new maplibregl.ScaleControl({ unit: "metric" }),

@@ -2,16 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#121820" />
-    <script>history.scrollRestoration="manual"</script>
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Radiation Map" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <script>history.scrollRestoration="manual"
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
+      addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}))</script>
     <title>Radiation Map</title>
     <link rel="icon" type="image/svg+xml" href="./radiation-map-icon.svg" />
     <link
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=toggles" />
+    <link rel="stylesheet" href="./style.css?v=compact" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -47,10 +55,10 @@
         <div id="stations"></div>
         <section>
           <h2>Coverage</h2>
-          <label
+          <div class="fieldrow"><label
             >Origin<select autocomplete="off" id="origin">
-              </select></label><label>Candidate settings<select autocomplete="off" id="candidate">
-            </select></label
+              </select></label><label title="Candidate settings: the radio simulated at each grid point">Candidate<select autocomplete="off" id="candidate">
+            </select></label></div
           ><label
             >Display<select autocomplete="off" id="metric">
               <option value="min">Bidirectional · minimum margin</option>
