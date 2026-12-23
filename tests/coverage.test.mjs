@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculate } from "../src/coverage.mjs";
+import { calculate, pathTracer } from "../src/coverage.mjs";
+import { TRACE } from "../src/coverage-gpu.mjs";
 import {
   BLOCKED,
   INCOMPLETE,
   MISSING,
   VALID,
 } from "../src/coverage-map.mjs";
-import { reduceProfiles } from "../src/diffraction.mjs";
 import { link, profilePoints } from "../src/rf.mjs";
 const a = {
   lat: 0,
@@ -55,8 +55,11 @@ test("Coverage matches point model including diffraction and EIRP", async () => 
   const path = profilePoints(a, p, 20).map((q) => ({ ...q, h: sample(q) }));
   const { ab, ba } = link(path, a, p, config.opts);
   assert.ok(ab.diff > 0);
-  const result = await run({}, at(sample), async () => {
-    throw Error("device lost");
+  const result = await run({}, at(sample), {
+    samples: 2 ** 20,
+    run: async () => {
+      throw Error("device lost");
+    },
   });
   assert.equal(result.engine, "CPU");
   assert.deepEqual([...result.state], [VALID, VALID]);
@@ -82,27 +85,56 @@ test("Coverage matches point model beyond the horizon, where scatter carries the
   assert.ok(Math.abs(result.outgoing[0] - ab.rx) < 0.001);
   assert.ok(Math.abs(result.incoming[0] - ba.rx) < 0.001);
 });
+// A GPU that calculates like the CPU, with its results changed by change(array).
+const fakeGpu = (ground, change = (r) => r) => {
+  const trace = pathTracer(a, ground, null);
+  return {
+    samples: 2 ** 20,
+    run: async (paths) => change(Float32Array.from(trace(Float64Array.from(paths)))),
+  };
+};
 test("GPU results are used only when they agree with the CPU", async () => {
-  const cpu = await run({}, at(sample)),
-    right = async (samples, rays) =>
-      Float32Array.from(reduceProfiles(samples, Float64Array.from(rays))),
-    wrong = async (samples, rays) => (await right(samples, rays)).map((x) => x * 0.5),
-    broken = async (samples, rays) => new Float32Array(rays.length);
-  for (const [gpu, engine] of [
-    [right, "WebGPU + CPU"],
-    [wrong, "CPU"],
-    [broken, "CPU"],
+  const cpu = await run({}, at(sample));
+  for (const [change, engine] of [
+    [(r) => r, "WebGPU"],
+    [(r) => r.map((x) => x * 0.5), "CPU"],
+    [(r) => new Float32Array(r.length), "CPU"],
   ]) {
-    const result = await run({}, at(sample), gpu);
+    const gpu = fakeGpu(at(sample), change),
+      result = await run({}, at(sample), gpu);
     assert.equal(result.engine, engine);
+    assert.equal(!!gpu.failed, engine === "CPU");
     result.outgoing.forEach((x, i) => assert.ok(Math.abs(x - cpu.outgoing[i]) < 0.01));
   }
 });
+test("A GPU lost during a run leaves the rest to the CPU, in order", async () => {
+  const positions = new Float64Array(2 * 3000);
+  for (let i = 0; i < 3000; i++)
+    positions.set(place({ lat: 0.001, lon: 0.001 + i * 2e-6 }), 2 * i);
+  const gpu = fakeGpu(at(sample)),
+    works = gpu.run,
+    engines = [],
+    got = [],
+    expected = [];
+  gpu.samples = 5000;
+  let calls = 0;
+  gpu.run = async (paths) => {
+    if (++calls === 4) throw Error("device lost");
+    return works(paths);
+  };
+  await calculate({ ...config, positions }, at(sample), null, (_, r) => expected.push(...r.loss));
+  await calculate({ ...config, positions }, at(sample), gpu, (start, r, engine) => {
+    assert.equal(start, got.length);
+    got.push(...r.loss);
+    engines.push(engine);
+  });
+  assert.equal(got.length, 3000);
+  got.forEach((x, i) => assert.ok(Math.abs(x - expected[i]) < 0.01));
+  assert.deepEqual([...new Set(engines)], ["WebGPU", "CPU"]);
+});
 test("Scatter does not hide GPU errors behind the horizon", async () => {
-  const gpu = async (samples, rays) => {
-      const r = Float32Array.from(reduceProfiles(samples, Float64Array.from(rays)));
-      return r.map((x, i) => (i % 12 === 3 || i % 12 === 4 ? x - 30 : x)); // smooth surface
-    },
+  // Smooth surface 30 m too low.
+  const gpu = fakeGpu(() => 0, (r) => r.map((x, i) => ([3, 4].includes(i % TRACE) ? x - 30 : x))),
     positions = Float64Array.from(place({ lat: 0.001, lon: 1.35 })),
     result = await run({ positions, step: 200 }, () => 0, gpu);
   assert.equal(result.engine, "CPU");

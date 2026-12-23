@@ -1,5 +1,5 @@
-import { R, interpolate } from "./rf.mjs?v=troposcatter";
-import { mercator, unproject } from "./terrain.mjs?v=troposcatter";
+import { R, interpolate } from "./rf.mjs?v=gpu-paths";
+import { mercator, unproject } from "./terrain.mjs?v=gpu-paths";
 
 const CIRCLE = 1.2, // outer circle radius relative to the inner semi-major axis
   CHUNK = 64,
@@ -163,7 +163,9 @@ export class CoverageMap {
     this.levels = new Map(); // cell size in grid multiples -> chunks
     this.absent = new Set(); // obstacle and elevation tiles missing in earlier runs
     this.finished = ""; // what the last completed run was made from, set by the caller
-    this.extent = null; // [west, north, east, south] in finest cells
+    this.extent = null; // [west, north, east, south] in finest cells, of all results
+    this.frame = null; // the same with the cells of the last plan
+    this.picture = null; // see render()
   }
   chunk(scale, x, y, create) {
     const key = Math.floor(x / CHUNK) + "/" + Math.floor(y / CHUNK);
@@ -180,6 +182,7 @@ export class CoverageMap {
         incoming: new Float32Array(size),
         loss: new Float32Array(size),
         rough: new Float32Array(size),
+        changed: true, // since it was drawn
       };
       chunks.set(key, chunk);
     }
@@ -209,6 +212,7 @@ export class CoverageMap {
   // retry also repeats INCOMPLETE cells.
   plan(shape, retry = false) {
     const passes = [],
+      f = (this.frame = [...(this.extent ?? [Infinity, Infinity, -Infinity, -Infinity])]),
       last = shape.zones.length - 1,
       known = this.scales();
     for (let level = last; level >= 0; level--) {
@@ -247,6 +251,10 @@ export class CoverageMap {
           if (finer && occluded(x, y)) continue;
           if (known.length && this.has(scale, x, y, retry, known)) continue;
           cells.push(x, y);
+          f[0] = Math.min(f[0], x * scale);
+          f[1] = Math.min(f[1], y * scale);
+          f[2] = Math.max(f[2], (x + 1) * scale);
+          f[3] = Math.max(f[3], (y + 1) * scale);
           positions.push(u, v);
         }
       }
@@ -262,11 +270,15 @@ export class CoverageMap {
   merge({ scale, cells }, start, { state, outgoing, incoming, loss, rough }) {
     this.extent ??= [Infinity, Infinity, -Infinity, -Infinity];
     const e = this.extent;
+    let chunk;
     for (let i = 0; i < state.length; i++) {
       const x = cells[2 * (start + i)],
-        y = cells[2 * (start + i) + 1],
-        chunk = this.chunk(scale, x, y, true),
-        k = (y - chunk.y) * CHUNK + x - chunk.x;
+        y = cells[2 * (start + i) + 1];
+      // Mostly the same chunk as for the last cell.
+      if (!(x >= chunk?.x && x < chunk.x + CHUNK && y >= chunk.y && y < chunk.y + CHUNK))
+        chunk = this.chunk(scale, x, y, true);
+      const k = (y - chunk.y) * CHUNK + x - chunk.x;
+      chunk.changed = true;
       // Missing terrain never replaces an earlier result.
       if (state[i] === MISSING && chunk.state[k]) continue;
       // Another candidate can leave more of the same path without its tiles.
@@ -287,39 +299,77 @@ export class CoverageMap {
       e[3] = Math.max(e[3], (y + 1) * scale);
     }
   }
-  // Draws the best quality known at each place. color(chunk, index, scale) returns a
-  // packed pixel, 0 for transparent.
-  render(color, limit = 4096) {
+  // Draws the best quality known at each place. color(chunk, index, scale) returns a packed
+  // pixel, 0 for transparent. The picture is kept: with the same key, which stands for all that
+  // color() depends on, only chunks with new results are drawn again. Returns the pixels, their
+  // size and bounds, and the changed part as { x, y, width, height }.
+  render(color, key, limit = 4096) {
     if (!this.extent) return null;
-    const [west, north, east, south] = this.extent,
+    // The area of a running calculation too, so that its picture keeps its size.
+    const f = this.frame ?? this.extent,
+      e = this.extent,
+      west = Math.min(e[0], f[0]),
+      north = Math.min(e[1], f[1]),
+      east = Math.max(e[2], f[2]),
+      south = Math.max(e[3], f[3]),
       step = Math.max(1, Math.ceil(Math.max(east - west, south - north) / limit)),
       width = Math.ceil((east - west) / step),
       height = Math.ceil((south - north) / step),
-      pixels = new Uint32Array(width * height);
-    for (const scale of this.scales().reverse())
-      for (const chunk of this.levels.get(scale).values())
-        for (let k = 0; k < chunk.state.length; k++) {
-          const state = chunk.state[k];
-          if (!state || state === MISSING) continue;
-          const pixel = state === BLOCKED ? 0 : color(chunk, k, scale),
-            x = ((chunk.x + (k % CHUNK)) * scale - west) / step,
-            y = ((chunk.y + Math.floor(k / CHUNK)) * scale - north) / step,
-            x0 = Math.floor(x),
-            x1 = Math.max(x0 + 1, Math.floor(x + scale / step));
-          const y1 = Math.max(Math.floor(y) + 1, Math.floor(y + scale / step));
-          for (let row = Math.floor(y); row < y1 && row < height; row++)
-            pixels.fill(pixel, row * width + x0, row * width + Math.min(x1, width));
+      place = [west, north, step, width, height].join();
+    let p = this.picture;
+    const fresh = !p || key === undefined || p.key !== key || p.place !== place;
+    if (fresh) {
+      const nw = unproject(this.u + west * this.cell, this.v + north * this.cell),
+        se = unproject(
+          this.u + (west + width * step) * this.cell,
+          this.v + (north + height * step) * this.cell,
+        );
+      p = this.picture = {
+        key,
+        place,
+        width,
+        height,
+        pixels: new Uint32Array(width * height),
+        drawn: new Uint16Array(width * height), // cell size at each pixel, 0 for none
+        bounds: { w: nw.lon, n: nw.lat, east: se.lon, s: se.lat },
+      };
+    }
+    let [x0, y0, x1, y1] = [width, height, 0, 0];
+    for (const [scale, chunks] of this.levels)
+      for (const chunk of chunks.values()) {
+        if (!fresh && !chunk.changed) continue;
+        chunk.changed = false;
+        this.draw(p, chunk, scale, step, west, north, color);
+        const at = (cell, from) => (cell * scale - from) / step;
+        x0 = Math.min(x0, Math.max(0, Math.floor(at(chunk.x, west))));
+        y0 = Math.min(y0, Math.max(0, Math.floor(at(chunk.y, north))));
+        x1 = Math.max(x1, Math.min(width, Math.ceil(at(chunk.x + CHUNK, west)) + 1));
+        y1 = Math.max(y1, Math.min(height, Math.ceil(at(chunk.y + CHUNK, north)) + 1));
+      }
+    const changed = fresh
+      ? { x: 0, y: 0, width, height }
+      : { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) };
+    return { pixels: p.pixels, width, height, bounds: p.bounds, changed };
+  }
+  // Finer cells stay on top, whatever comes first.
+  draw({ pixels, drawn, width, height }, chunk, scale, step, west, north, color) {
+    const size = scale / step;
+    for (let k = 0; k < chunk.state.length; k++) {
+      const state = chunk.state[k];
+      if (!state || state === MISSING) continue;
+      const pixel = state === BLOCKED ? 0 : color(chunk, k, scale),
+        x = ((chunk.x + (k % CHUNK)) * scale - west) / step,
+        y = ((chunk.y + Math.floor(k / CHUNK)) * scale - north) / step,
+        left = Math.floor(x),
+        top = Math.floor(y),
+        right = Math.min(width, Math.max(left + 1, Math.floor(x + size))),
+        bottom = Math.min(height, Math.max(top + 1, Math.floor(y + size)));
+      for (let row = top; row < bottom; row++)
+        for (let i = row * width + left; i < row * width + right; i++) {
+          if (drawn[i] && drawn[i] < scale) continue;
+          drawn[i] = scale;
+          pixels[i] = pixel;
         }
-    const nw = unproject(this.u + west * this.cell, this.v + north * this.cell),
-      se = unproject(
-        this.u + (west + width * step) * this.cell,
-        this.v + (north + height * step) * this.cell,
-      );
-    return {
-      pixels,
-      width,
-      height,
-      bounds: { w: nw.lon, n: nw.lat, east: se.lon, s: se.lat },
-    };
+    }
   }
 }
