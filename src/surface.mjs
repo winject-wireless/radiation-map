@@ -1,4 +1,4 @@
-import { decodePolygons } from "./mvt.mjs?v=longley-rice";
+import { decodePolygons } from "./mvt.mjs?v=wide-terrain";
 
 // Same tiles as the elevation data, one mask cell per elevation pixel.
 export const SURFACE_Z = 12;

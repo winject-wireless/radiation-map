@@ -1,6 +1,7 @@
-import {rad,clamp} from './rf.mjs?v=longley-rice';
+import {R,rad,clamp} from './rf.mjs?v=wide-terrain';
 // MAX bounds the shared cache. JOB_MAX bounds one job, about 1 MB per tile.
-const Z=12,N=2**Z,T=512,MAX=48,JOB_MAX=128;
+// WIDE_MAX is the part of a job for coarser tiles, when an area is too large for zoom Z.
+const Z=12,T=512,MAX=48,JOB_MAX=128,WIDE_MAX=64;
 export const TILE_ENDPOINT='https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
 // Web Mercator position in 0..1 from the north-west corner. Samplers take u, v so that
 // walking along a path needs no trigonometry per step.
@@ -22,18 +23,29 @@ export function tileFinder(tiles,z,absent,onAbsent){
  };
 }
 const elevation=(dem,x,y)=>dem[Math.floor(y*T)*T+Math.floor(x*T)];
-// Returns (u, v) => elevation from loaded tiles, or NaN.
-export function terrainSampler(tiles){const find=tileFinder(tiles,Z);return (u,v)=>find(u,v,elevation,NaN)}
+// Returns (u, v) => elevation from loaded tiles, or NaN. wide = { z, tiles } fills in where they
+// have nothing, and sets .missed on the sampler to their pixel width in zoom Z pixels.
+export function terrainSampler(tiles,wide){
+ const find=tileFinder(tiles,Z),findWide=wide&&tileFinder(wide.tiles,wide.z);
+ const sampler=(u,v)=>{
+  const h=find(u,v,elevation,NaN);
+  if(!findWide||!Number.isNaN(h))return h;
+  sampler.missed=2**(Z-wide.z);return findWide(u,v,elevation,NaN);
+ };
+ sampler.missed=0;return sampler;
+}
+// Width of an elevation pixel in metres.
+export function elevationPixel(p,z){return 2*Math.PI*R*Math.cos(rad(p.lat))/(2**z*T)}
 export function decodeElevation(r,g,b){return 256*r+g+b/256-32768}
 export class Terrain{
  constructor(){this.tiles=new Map();this.pending=new Map()}
- async load(x,y){
-  if(y<0||y>=N)return null;
-  x=((x%N)+N)%N;const key=x+'/'+y;
+ async load(x,y,z=Z){
+  const n=2**z;if(y<0||y>=n)return null;
+  x=((x%n)+n)%n;const key=z+'/'+x+'/'+y;
   if(this.tiles.has(key)){const v=this.tiles.get(key);this.tiles.delete(key);this.tiles.set(key,v);return v}
   if(this.pending.has(key))return this.pending.get(key);
   const p=(async()=>{try{
-   const url=TILE_ENDPOINT.replace('{z}',Z).replace('{x}',x).replace('{y}',y);
+   const url=TILE_ENDPOINT.replace('{z}',z).replace('{x}',x).replace('{y}',y);
    const r=await fetch(url,{signal:AbortSignal.timeout(12000)});if(!r.ok)return null;
    const img=await createImageBitmap(await r.blob(),{colorSpaceConversion:'none'});
    if(img.width!==T||img.height!==T){img.close();return null}
@@ -44,11 +56,25 @@ export class Terrain{
  }
  // Loads [x, y] tiles, most important first: a job gets at most JOB_MAX, the rest reads as missing.
  // Returns the loaded tiles. Pass them to terrainSampler(): the shared cache may evict them for another job.
- async collect(entries){
+ async collect(entries,z=Z){
   const tiles=new Map();
   entries=entries.slice(0,JOB_MAX);
-  for(let i=0;i<entries.length;i+=6)await Promise.all(entries.slice(i,i+6).map(async([x,y])=>{const data=await this.load(x,y);if(data)tiles.set(x+'/'+y,data)}));
+  for(let i=0;i<entries.length;i+=6)await Promise.all(entries.slice(i,i+6).map(async([x,y])=>{const data=await this.load(x,y,z);if(data)tiles.set(x+'/'+y,data)}));
   return tiles;
+ }
+ // Elevation for a coverage area, shape comes from coverageShape(). An area with more tiles than
+ // a job may load gets zoom Z around the link and wide = { z, tiles } everywhere, at the sharpest
+ // zoom that fits. absent lists the "x/y" of zoom Z tiles left out or failed. sharpLink tells
+ // whether zoom Z covers all of the link.
+ async area(shape){
+  const all=shape.tiles(Z);let wide=null,room=JOB_MAX;
+  if(all.length>JOB_MAX){
+   let z=Z-1,entries;while((entries=shape.tiles(z)).length>WIDE_MAX&&z>0)z--;
+   wide={z,tiles:await this.collect(entries,z)};room-=entries.length;
+  }
+  const tiles=await this.collect(all.slice(0,room));
+  const missing=keys=>keys.filter(key=>!tiles.has(key));
+  return {tiles,wide,absent:missing(all.map(t=>t.join('/'))),sharpLink:!missing(shape.link(Z)).length};
  }
  async prepare(points){const needed=new Map();for(const p of points){let {x,y}=tilePosition(p);let ix=Math.floor(x),iy=Math.floor(y);needed.set(ix+'/'+iy,[ix,iy])}return this.collect([...needed.values()])}
 }

@@ -4,7 +4,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=longley-rice";
+} from "./coverage-map.mjs?v=wide-terrain";
 import {
   metaTile,
   registerOverlays,
@@ -12,15 +12,15 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=longley-rice";
+} from "./overlays.mjs?v=wide-terrain";
 import {
   Obstacles,
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=longley-rice";
+} from "./obstacles.mjs?v=wide-terrain";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=longley-rice";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=wide-terrain";
 import {
   R,
   C,
@@ -34,8 +34,14 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=longley-rice";
-import { Terrain, TILE_ENDPOINT, mercator, terrainSampler } from "./terrain.mjs?v=longley-rice";
+} from "./rf.mjs?v=wide-terrain";
+import {
+  Terrain,
+  TILE_ENDPOINT,
+  elevationPixel,
+  mercator,
+  terrainSampler,
+} from "./terrain.mjs?v=wide-terrain";
 import {
   cleanStations,
   cleanView,
@@ -43,7 +49,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=longley-rice";
+} from "./workspace.mjs?v=wide-terrain";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -1356,7 +1362,7 @@ async function runCoverage() {
       throw Error("Area too large. Use a smaller radius or a shorter link.");
     if (shape.cells(+$("gridMin").value) > MAX_CELLS)
       throw Error("Too many cells. Use a larger finest grid or a smaller radius.");
-    const tiles = await terrain.collect(shape.tiles(12));
+    const { tiles, wide, absent: noGround, sharpLink } = await terrain.area(shape);
     if (id !== job) return;
     const { wanted } = obstacles.area(shape);
     if (wanted.length)
@@ -1368,6 +1374,7 @@ async function runCoverage() {
       });
     if (id !== job) return;
     const { layers, failed, ready } = obstacles.area(shape);
+    for (const place of tiles.keys()) ready.add("elevation/" + place);
     if (coverageMap?.key !== key) {
       removeRaster();
       coverageMap = new CoverageMap(a, +$("gridMin").value);
@@ -1375,10 +1382,15 @@ async function runCoverage() {
     }
     const target = coverageMap,
       { absent } = target;
+    // Coarser elevation can come at a sharper zoom than in an earlier run.
+    for (let z = 0; z < 12; z++)
+      (z <= (wide?.z ?? 12) ? ready : absent).add("wide zoom/" + z);
     // Repeat incomplete cells only when a tile they may have missed is here now. Tiles stay
-    // listed: a run can be interrupted, or cover only part of the cells that need one.
-    const retry = [...absent].some((tile) => ready.has(tile));
-    for (const [name, places] of Object.entries(layers.absent))
+    // listed: a run can be interrupted, or cover only part of the cells that need one. The
+    // same run again has nothing to add.
+    const run = [b.lat, b.lon, radius, ...[...ready].sort()].join(),
+      retry = run !== target.finished && [...absent].some((tile) => ready.has(tile));
+    for (const [name, places] of Object.entries({ ...layers.absent, elevation: noGround }))
       for (const place of places) absent.add(name + "/" + place);
     const passes = target.plan(shape, retry),
       total = passes.reduce((sum, p) => sum + p.cells.length / 2, 0),
@@ -1389,6 +1401,7 @@ async function runCoverage() {
       drawnPass = 0,
       drawnAt = performance.now();
     const finish = () => {
+      target.finished = run;
       renderCoverage();
       stopJob();
       $("mapNote").textContent =
@@ -1403,6 +1416,11 @@ async function runCoverage() {
             unavailable.toLocaleString() +
             " unavailable"
           : "Coverage is already at this quality") +
+        (wide
+          ? " · " + Math.round(elevationPixel(a, wide.z)) +
+            " m elevation " +
+            (sharpLink ? "away from the link" : "also on part of the link")
+          : "") +
         (failed.length
           ? " · ⚠ " + failed.join(" and ") + " missing in part of this area"
           : "");
@@ -1411,7 +1429,7 @@ async function runCoverage() {
       throw Error("No grid point in this area. Use a finer grid or a larger radius.");
     if (!total) return finish();
     worker = new Worker(
-      new URL("./coverage-worker.mjs?v=longley-rice", import.meta.url),
+      new URL("./coverage-worker.mjs?v=wide-terrain", import.meta.url),
       {
         type: "module",
       },
@@ -1458,6 +1476,7 @@ async function runCoverage() {
         // The worker needs the ground only, not how it was made.
         layers: obstacles.active ? { ...layers, surface: null } : null,
         tiles: groundTiles(tiles, layers),
+        wide,
         passes: positions,
       },
       positions.map((p) => p.buffer), // handed over, not copied
