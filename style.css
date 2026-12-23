@@ -696,6 +696,14 @@ summary::-webkit-details-marker {
   color: #80e5c5;
   font-variant-numeric: tabular-nums;
 }
+/* A longer number must not move the slider under the finger. */
+.surface-panel input[type="range"] + output {
+  min-width: 4.5ch;
+  text-align: right;
+}
+.surface-panel #beamsEdgeValue {
+  min-width: 9ch;
+}
 .surface-panel a {
   font-size: var(--fs-s);
 }
@@ -722,10 +730,6 @@ summary::-webkit-details-marker {
 }
 #treeProgress {
   color: var(--amber);
-}
-#beamsLevel {
-  width: 80px;
-  margin-left: auto;
 }
 .map-note {
   bottom: 10px;

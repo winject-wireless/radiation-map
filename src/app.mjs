@@ -565,10 +565,11 @@ beamLayer.onFrame = (lift) =>
 const peakOf = (s) => (followed(stations.indexOf(s)) >= 0 && aims.get(s)) || s;
 function updateBeams() {
   const directional = stations.filter(hasBeam),
-    { valueAsNumber, defaultValue, min, max } = $("beamsLevel"),
-    level = clamp(Number.isFinite(valueAsNumber) ? valueAsNumber : +defaultValue, +min, +max),
+    level = -$("beamsEdge").value, // dBm, the slider goes from 0 down to -100
     size = (s) => signalRange(eirp(s), level, frequency() * 1e6),
     metres = (d) => (d < 1000 ? f(d, d < 10 ? 1 : 0) + " m" : f(d / 1000, d < 1e5 ? 1 : 0) + " km");
+  $("beamsEdgeValue").textContent = (level || 0) + " dBm";
+  $("beamsEdge").setAttribute("aria-valuetext", (level || 0) + " dBm");
   $("beamsReach").textContent = directional.map((s) => s.name + " " + metres(size(s))).join(" · ");
   $("beamsTool").hidden = !directional.length;
   beamLayer.opacity = +$("beamsAlpha").value / 100;
@@ -1555,7 +1556,7 @@ const FIELDS = [
   ...["metric", "coverageAlpha", "radius", "levels", "gridMin", "gridMax"],
   ...["rssiMin", "rssiMax", "rssiThreshold"],
   ...["useBuildings", "useTrees", "canopyServer", "frequency", "model", "step", "kfactor"],
-  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "beams", "beamsAlpha", "beamsLevel"],
+  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "beams", "beamsAlpha", "beamsEdge"],
   ...["elevation", "elevationAlpha", "vegetation", "vegetationAlpha"],
 ];
 for (const id of FIELDS) {
@@ -1900,7 +1901,7 @@ for (const id of ["shade", "contours", "terrain3d", "coverageVisible"])
     applyToggles();
     zoomStatus();
   };
-$("beams").onchange = $("beamsLevel").oninput = updateBeams;
+$("beams").onchange = $("beamsEdge").oninput = updateBeams;
 const showBeamOpacity = () => ($("beamsOpacity").textContent = $("beamsAlpha").value + "%");
 $("beamsAlpha").oninput = () => {
   showBeamOpacity();

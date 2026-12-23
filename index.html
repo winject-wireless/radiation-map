@@ -26,7 +26,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=lift" />
+    <link rel="stylesheet" href="./style.css?v=edge" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -35,7 +35,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=lift"></script>
+    <script type="module" src="./src/app.mjs?v=edge"></script>
   </head>
   <body>
     <header>
@@ -180,7 +180,7 @@
               <div class="surface-panel">
                 <label class="check"><input autocomplete="off" id="beams" type="checkbox" checked>Antenna beams</label>
                 <label>Opacity<input autocomplete="off" id="beamsAlpha" type="range" min="0" max="100" value="50"><output id="beamsOpacity"></output></label>
-                <label title="The beam ends where an isotropic receiver (0 dBi) gets this signal in free space, without terrain, buildings or trees">Beam edge (dBm)<input autocomplete="off" id="beamsLevel" type="number" min="-150" max="30" step="1" value="-70"></label>
+                <label title="The beam ends where an isotropic receiver (0 dBi) gets this signal in free space, without terrain, buildings or trees">Beam edge<input autocomplete="off" id="beamsEdge" type="range" min="0" max="100" value="70"><output id="beamsEdgeValue"></output></label>
                 <small>Length <span id="beamsReach"></span></small>
               </div>
             </details>
