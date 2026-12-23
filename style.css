@@ -1098,18 +1098,18 @@ footer,
   font-size: var(--fs);
 }
 
-/* Phone: one column, the page scrolls, the map on top. Same compact sizes. */
+/* Phone: the map on top, the panels below it as tabs that fold away. */
+.tabbar {
+  display: none;
+}
 @media (max-width: 660px) {
-  body {
-    height: auto;
-    min-height: 100dvh;
-  }
   .version {
     display: none;
   }
   main {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
   }
   .workspace,
   .settings {
@@ -1117,24 +1117,60 @@ footer,
   }
   .map-panel {
     grid-row: 1;
-    height: 46dvh;
-    min-height: 260px;
+    min-height: 0;
     flex: none;
   }
-  .section-head {
+  .tabbar {
     grid-row: 2;
-    margin: 6px 8px;
+    display: flex;
+    background: #0e1824;
+    border-top: 1px solid var(--edge);
   }
-  #stations {
+  .tabbar button {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 9px 4px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    font-size: var(--fs);
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .tabbar button[aria-selected="true"] {
+    color: var(--text);
+    border-bottom-color: var(--blue);
+  }
+  body[data-sheet="closed"] .tabbar button[aria-selected="true"] {
+    border-bottom-color: transparent;
+  }
+  .tabbar .fold {
+    flex: 0 0 44px;
+  }
+  .tabbar .fold::before {
+    content: "⌄";
+  }
+  body[data-sheet="closed"] .tabbar .fold::before {
+    content: "⌃";
+  }
+  main .tabpanel {
+    display: none;
     grid-row: 3;
-    margin: 0 8px;
+    margin: 0;
+    padding: 8px;
+    border-top: 0;
+    max-height: 44dvh;
+    overflow: auto;
+    background: var(--panel);
+    overscroll-behavior: contain;
   }
-  .results {
-    grid-row: 4;
-    padding: 6px 8px 8px;
-  }
-  .settings section {
-    margin: 0 8px;
+  body[data-sheet="open"][data-tab="points"] [data-panel="points"],
+  body[data-sheet="open"][data-tab="coverage"] [data-panel="coverage"],
+  body[data-sheet="open"][data-tab="propagation"] [data-panel="propagation"],
+  body[data-sheet="open"][data-tab="link"] [data-panel="link"] {
+    display: block;
   }
   .map-tools {
     right: 6px;
@@ -1163,7 +1199,12 @@ footer,
     right: -60px;
   }
   footer {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  footer > * {
+    flex: none;
   }
 }
 

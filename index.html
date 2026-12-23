@@ -19,7 +19,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=compact" />
+    <link rel="stylesheet" href="./style.css?v=tabs" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -28,7 +28,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=gpu-paths"></script>
+    <script type="module" src="./src/app.mjs?v=tabs"></script>
   </head>
   <body>
     <header>
@@ -47,13 +47,22 @@
       ><span class="version">Preview</span>
     </header>
     <main>
+      <nav class="tabbar" id="tabbar" role="tablist" aria-label="Panels">
+        <button role="tab" id="tab-points" data-tab="points" aria-controls="panel-points">Points</button
+        ><button role="tab" id="tab-coverage" data-tab="coverage" aria-controls="panel-coverage">Coverage</button
+        ><button role="tab" id="tab-propagation" data-tab="propagation" aria-controls="panel-propagation">Propagation</button
+        ><button role="tab" id="tab-link" data-tab="link" aria-controls="panel-link" title="Link and terrain">Link &amp; terrain</button
+        ><button id="tabFold" class="fold" aria-label="Collapse panel" aria-expanded="true"></button>
+      </nav>
       <aside class="settings">
+        <div class="tabpanel" id="panel-points" role="tabpanel" aria-labelledby="tab-points" data-panel="points">
         <div class="section-head">
           <h2>Control points</h2>
           <button id="addStation">+ Station</button><button id="fit" title="Fit all stations">Fit map</button>
         </div>
         <div id="stations"></div>
-        <section>
+        </div>
+        <section class="tabpanel" id="panel-coverage" role="tabpanel" aria-labelledby="tab-coverage" data-panel="coverage">
           <h2>Coverage</h2>
           <div class="fieldrow"><label
             >Origin<select autocomplete="off" id="origin">
@@ -94,7 +103,7 @@
           <button id="cancel" hidden>Cancel calculation</button
           ><progress id="progress" max="1" value="0" hidden></progress>
         </section>
-        <section>
+        <section class="tabpanel" id="panel-propagation" role="tabpanel" aria-labelledby="tab-propagation" data-panel="propagation">
           <h2>Propagation <span class="model-note"><button type="button" id="help" aria-label="Model notes" aria-describedby="modelHelp">ⓘ</button><span id="modelHelp" role="tooltip">Diffraction over several obstacles (ITU-R P.526 delta-Bullington), including low antennas over curved ground. Where ground or roofs block a link of 1 km or more, a second estimate by Longley–Rice (NTIA ITM) is shown next to it: ITU is the model of the coverage map, L–R is Longley–Rice. The difference shows how uncertain the loss is. Far beyond the horizon, scatter in the air (ITU-R P.1812) carries more signal than diffraction and is included; above 6 GHz it is too optimistic. Ducting over warm sea can be much stronger and is not modeled. Trees let part of the signal through, by the metres of canopy on the path. No multipath. RSSI = TX power + antenna gain at both ends − losses + LNA gain. LNA noise figure is not modeled. An isotropic antenna has its full gain in every direction. For a directional antenna the gain is the peak value; horizontal and vertical beamwidths add reciprocal roll-off. AMSL follows the DEM datum. Where the elevation is a surface model, the ground under trees is lowered by 40% of the canopy height. Buildings may still be counted twice. Moving the origin refreshes active coverage. Elevation: Mapterhorn; surface features and precision vary by source.</span></span></h2>
 <details class="obstacles"><summary>Buildings &amp; vegetation</summary>
           <label class="check"><input autocomplete="off" id="useBuildings" type="checkbox" checked>OSM buildings</label>
@@ -183,7 +192,7 @@
             </div>
           </div>
         </div>
-        <div class="results">
+        <div class="results tabpanel" id="panel-link" role="tabpanel" aria-labelledby="tab-link" data-panel="link">
           <div class="result-header">
             <h2>Link analysis</h2>
             <div class="pair"><select autocomplete="off" id="from" aria-label="First station"></select> ↔ <select autocomplete="off" id="to" aria-label="Second station"></select></div>
