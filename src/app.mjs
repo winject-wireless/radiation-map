@@ -1,3 +1,4 @@
+import { setText } from "./icons.mjs?v=icons";
 import {
   CoverageMap,
   coverageShape,
@@ -285,11 +286,11 @@ const completion = new Completion((wanted) => obstacles.load(wanted), {
 });
 let linkFailed = []; // layers with missing tiles on the selected link
 function showObstacleStatus() {
-  $("obstacleStatus").textContent = completion.busy
+  setText($("obstacleStatus"), completion.busy
     ? "Loading buildings and canopy…"
     : linkFailed.length
       ? "⚠ Some " + linkFailed.join(" and ") + " data is unavailable."
-      : "Loads automatically around links and coverage.";
+      : "Loads automatically around links and coverage.");
 }
 // Calculates a link with the tiles loaded so far, and again once the missing ones are here.
 // show(found, loading) runs for each result while current() is true.
@@ -339,9 +340,9 @@ async function updateReadings() {
   }
 }
 function showReading(i, text) {
-  $("reading" + i).textContent = text;
+  setText($("reading" + i), text);
   const badge = markers[i]?.getElement().querySelector("small");
-  if (badge) badge.textContent = text;
+  if (badge) setText(badge, text);
 }
 function appendStation(i) {
   for (const id of ["origin", "candidate", "from", "to"]) {
@@ -592,8 +593,7 @@ function showSelectedLink({ result, failed }, loading) {
   if (loading) $("linkStatus").textContent = "Loading buildings and canopy…";
   else {
     if (failed.length)
-      $("linkStatus").textContent =
-        "⚠ Missing " + failed.join(" and ") + " on part of the path";
+      setText($("linkStatus"), "⚠ Missing " + failed.join(" and ") + " on part of the path");
     linkFailed = failed;
     showObstacleStatus();
   }
@@ -662,13 +662,13 @@ function renderResult(res) {
     $("margin" + dir).className = "margin " + verdict;
     $("budget" + dir).textContent =
       "EIRP " + f(eirp(tx)) + " dBm · RX gain " + f(receiveGain(rx)) + " dB";
-    $("itm" + dir).textContent =
+    setText($("itm" + dir),
       q.itm === undefined
         ? ""
         : q.itm
           ? "L–R (Longley–Rice): path " + f(q.itm.loss) + " dB · terrain " + f(q.itm.diff) + " dB" +
             (q.itm.unusual ? " · ⚠ outside its usual range" : "")
-          : "Longley–Rice: not valid for this path";
+          : "Longley–Rice: not valid for this path");
     $("loss" + dir).textContent =
       (q.itm ? "ITU: path " : "Path ") +
       f(q.loss) +
@@ -1397,9 +1397,12 @@ updateScaleControls();
 // whether the server changed.
 function applyCanopyServer() {
   const server = canopyServer($("canopyServer").value);
-  $("canopyServerStatus").textContent = server
-    ? "Optional. Empty uses the default server."
-    : "⚠ Start the address with https:// and leave out login and parameters. Using the default server.";
+  setText(
+    $("canopyServerStatus"),
+    server
+      ? "Optional. Empty uses the default server."
+      : "⚠ Start the address with https:// and leave out login and parameters. Using the default server.",
+  );
   return obstacles.useServer(server ?? CANOPY_SERVER);
 }
 // Cell sizes in multiples of the finest grid. Shows the sizes really used.
@@ -1583,7 +1586,6 @@ $("profileToggle").onclick = () => {
   const hide = !$("profile").hidden;
   $("profile").hidden = hide;
   $("profileToggle").setAttribute("aria-expanded", String(!hide));
-  $("profileToggle").textContent = "Terrain profile " + (hide ? "＋" : "−");
   if (!hide) drawProfile();
 };
 new ResizeObserver(() => {
@@ -1774,7 +1776,7 @@ $("canopyServer").onchange = async () => {
         ? "No answer. The server must be reachable and allow requests from this page (CORS)."
         : e.message),
   );
-  if (server === obstacles.server) status.textContent = message;
+  if (server === obstacles.server) setText(status, message);
 };
 $("canopy").onchange = async (e) => {
   const id = ++canopyRevision,

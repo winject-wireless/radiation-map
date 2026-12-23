@@ -110,12 +110,8 @@ section h2 {
   list-style: none;
 }
 .station summary::after {
-  content: "⌄";
   margin-left: auto;
   color: var(--muted);
-}
-.station:not([open]) summary::after {
-  content: "›";
 }
 .station-body {
   padding: 0 10px 10px;
@@ -406,14 +402,55 @@ progress {
   font-size: var(--fs-s);
   color: var(--muted);
 }
-.profile-key .key-terrain {
+.profile-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.profile-key span span {
+  white-space: nowrap;
+}
+.profile-key span::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 0;
+  border-top: 2px solid currentColor;
+}
+.profile-key #obstacleKey::before {
+  display: none;
+}
+.profile-key .key-terrain,
+.profile-key .key-roof::before,
+.profile-key .key-canopy::before {
   color: #88b785;
+}
+.profile-key .key-terrain::before,
+.profile-key .key-roof::before,
+.profile-key .key-canopy::before {
+  height: 8px;
+  width: 8px;
+  border: 0;
+  border-radius: 2px;
+  background: currentColor;
+}
+.profile-key .key-roof::before {
+  color: #ffae56;
+}
+.profile-key .key-canopy::before {
+  color: #52cf83;
+}
+.profile-key #obstacleKey {
+  gap: 10px;
 }
 .profile-key .key-los {
   color: #62b5ff;
 }
 .profile-key .key-fresnel {
   color: #e4bc73;
+}
+.profile-key .key-fresnel::before {
+  border-top-style: dashed;
 }
 #profile {
   display: block;
@@ -595,9 +632,6 @@ button:hover {
   color: #b6cce0;
   font-size: var(--fs-s);
   border-top: 1px solid #253649;
-}
-.station details[open] summary::after {
-  content: "⌄";
 }
 #map.pinning .maplibregl-canvas {
   cursor: crosshair;
@@ -1150,10 +1184,18 @@ footer,
     flex: 0 0 44px;
   }
   .tabbar .fold::before {
-    content: "⌄";
+    content: "";
+    display: block;
+    margin: auto;
+    width: 22px;
+    height: 22px;
+    background: currentColor;
+    -webkit-mask: var(--ic-down) center / contain no-repeat;
+    mask: var(--ic-down) center / contain no-repeat;
   }
   body[data-sheet="closed"] .tabbar .fold::before {
-    content: "⌃";
+    -webkit-mask-image: var(--ic-up);
+    mask-image: var(--ic-up);
   }
   main .tabpanel {
     display: none;
@@ -1234,4 +1276,65 @@ footer,
   font-size: var(--fs);
   white-space: nowrap;
   box-shadow: 0 6px 18px #0006;
+}
+
+/* Icons: one stroke style (24 px grid, rounded) drawn as masks, so they take the
+   text colour and need no font. Closed = right, open = down; fold = down / up. */
+:root {
+  --ic-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --ic-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 15 6-6 6 6'/%3E%3C/svg%3E");
+  --ic-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E");
+  --ic-info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5.5M12 7.6v.1'/%3E%3C/svg%3E");
+  --ic-warn: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5 2.5 20h19z'/%3E%3Cpath d='M12 10v4.5M12 17.3v.1'/%3E%3C/svg%3E");
+}
+.ic,
+:is(.station, .obstacles) > summary::after,
+.station details > summary::after {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.2em;
+  background: currentColor;
+  -webkit-mask: var(--ic-down) center / contain no-repeat;
+  mask: var(--ic-down) center / contain no-repeat;
+}
+:is(.station, .obstacles):not([open]) > summary::after,
+.station details:not([open]) > summary::after {
+  -webkit-mask-image: var(--ic-right);
+  mask-image: var(--ic-right);
+}
+.obstacles > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+}
+.obstacles > summary::-webkit-details-marker {
+  display: none;
+}
+.obstacles > summary::after {
+  color: var(--muted);
+}
+.ic-info {
+  -webkit-mask-image: var(--ic-info);
+  mask-image: var(--ic-info);
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: middle;
+}
+.ic-warn {
+  color: #e4bc73;
+  margin-right: 0.25em;
+  -webkit-mask-image: var(--ic-warn);
+  mask-image: var(--ic-warn);
+}
+.ic-chev {
+  margin-left: 4px;
+  color: var(--muted);
+}
+#profileToggle[aria-expanded="false"] .ic-chev {
+  -webkit-mask-image: var(--ic-right);
+  mask-image: var(--ic-right);
 }
