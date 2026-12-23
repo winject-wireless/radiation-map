@@ -1,9 +1,9 @@
-import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=gpu-paths";
+import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=beams";
 import {
   CANOPY_SIZE,
   CANOPY_Z,
   importedHeight,
-} from "./obstacles.mjs?v=gpu-paths";
+} from "./obstacles.mjs?v=beams";
 
 export const ramps = {
   elevation: [

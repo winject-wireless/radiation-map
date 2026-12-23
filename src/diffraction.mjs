@@ -13,7 +13,7 @@
 // it on the CPU and coverage-gpu.mjs on the GPU, with the same numbers. obstruction() does the
 // rest.
 
-import { h0Function } from "./itm.mjs?v=gpu-paths";
+import { h0Function } from "./itm.mjs?v=beams";
 
 // A ray is one path: first sample, number of segments, length d in m, d / (2 k R),
 // antenna altitudes at both ends, ground elevations at both ends, reach at both

@@ -1,5 +1,5 @@
-import { RAY, obstruction, reduceProfiles, refractivity, treeReach } from "./diffraction.mjs?v=gpu-paths";
-import { longleyRice } from "./itm.mjs?v=gpu-paths";
+import { RAY, obstruction, reduceProfiles, refractivity, treeReach } from "./diffraction.mjs?v=beams";
+import { longleyRice } from "./itm.mjs?v=beams";
 export const R = 6371008.8,
   C = 299792458;
 export const rad = (d) => (d * Math.PI) / 180,
@@ -104,8 +104,12 @@ export function beamLoss(a, b, elevationAngle, peak = a) {
     level = Math.hypot(side, forward), // cosine of the vertical angle
     v = deg(Math.atan2(up * Math.cos(tilt) - ahead * Math.sin(tilt), level)),
     h = deg(Math.atan2(side, forward)) * level;
+  return patternLoss(a, h, v);
+}
+// Loss in dB at h and v degrees off the peak in the two planes, at most 30.
+export function patternLoss({ beamH, beamV }, h, v) {
   const part = (angle, width) => (width ? 12 * (angle / width) ** 2 : 0);
-  return Math.min(30, part(h, a.beamH) + part(v, a.beamV));
+  return Math.min(30, part(h, beamH) + part(v, beamV));
 }
 // Radiated power towards the antenna peak, in dBm. gain is the peak gain of the one
 // antenna a station has, in dBi, the same for TX and RX.

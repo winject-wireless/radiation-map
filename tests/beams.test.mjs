@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { NUMBERS, beamMesh, direction, placed } from "../src/beams.mjs";
+import { beamLoss, deg } from "../src/rf.mjs";
+
+const near = (a, b, limit = 1e-9) => assert.ok(Math.abs(a - b) <= limit, `${a} is not ${b}`);
+
+test("directions follow azimuth and tilt", () => {
+  const is = (d, e) => d.forEach((x, i) => near(x, e[i]));
+  is(direction(0, 0, { azimuth: 0, tilt: 0 }), [0, 1, 0]);
+  is(direction(0, 0, { azimuth: 90, tilt: 0 }), [1, 0, 0]);
+  is(direction(90, 0, { azimuth: 0, tilt: 0 }), [1, 0, 0]);
+  is(direction(0, 0, { azimuth: 45, tilt: 90 }), [0, 0, 1]);
+  is(direction(0, 30, { azimuth: 0, tilt: 60 }), [0, 0, 1]);
+});
+
+test("the drawn pattern is the pattern of the links", () => {
+  const a = { lat: 0, lon: 0, antenna: "directional" };
+  for (const [beamH, beamV, azimuth, tilt] of [
+    [30, 30, 0, 0],
+    [10, 60, 200, -12],
+    [0, 20, 45, 30],
+    [60, 0, 300, 5],
+    [1, 1, 123, 45],
+    [360, 180, 10, 0],
+  ]) {
+    const s = { ...a, beamH, beamV, azimuth, tilt },
+      { vertices } = beamMesh(s, s);
+    for (let i = 0; i < vertices.length; i += 7 * NUMBERS) {
+      const [e, n, u] = vertices.subarray(i, i + 3),
+        r = Math.hypot(e, n, u),
+        loss = vertices[i + 6];
+      near(r, 10 ** (-loss / 20), 1e-5);
+      // Close to straight up or down the bearing has no meaning in single precision.
+      if (Math.hypot(e, n) < 0.01 * r) continue;
+      // From the equator, a place 90 degrees away has exactly this bearing.
+      const az = Math.atan2(e, n),
+        b = { lat: deg(Math.asin(Math.cos(az))), lon: Math.sin(az) < 0 ? -90 : 90 };
+      near(beamLoss(s, b, deg(Math.asin(u / r))), loss, 0.02);
+    }
+  }
+});
+
+test("a mesh has finite values and valid corners, also for extreme beams", () => {
+  for (const beamH of [0, 0.1, 30, 360])
+    for (const beamV of [0, 0.1, 30, 180]) {
+      const { vertices, triangles } = beamMesh({ beamH, beamV }, { azimuth: 10, tilt: 90 });
+      assert.ok(vertices.every(Number.isFinite));
+      assert.ok(Math.max(...triangles) === vertices.length / NUMBERS - 1);
+    }
+});
+
+test("placing moves, scales and points north up the map", () => {
+  const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    m = placed(one, [0.5, 0.25, 0.125], 2);
+  [2, 0, 0, 0, 0, -2, 0, 0, 0, 0, 2, 0, 0.5, 0.25, 0.125, 1].forEach((x, i) => near(m[i], x));
+});

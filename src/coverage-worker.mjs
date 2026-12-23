@@ -1,6 +1,6 @@
-import { terrainSampler } from "./terrain.mjs?v=gpu-paths";
-import { calculate } from "./coverage.mjs?v=gpu-paths";
-import { gpuTracer } from "./coverage-gpu.mjs?v=gpu-paths";
+import { terrainSampler } from "./terrain.mjs?v=beams";
+import { calculate } from "./coverage.mjs?v=beams";
+import { gpuTracer } from "./coverage-gpu.mjs?v=beams";
 // One worker of a CoveragePool. The first message holds the terrain and the radios. Each
 // chunk after it holds the positions of some cells of one quality level.
 let config, ground, gpu, spare, leaving;

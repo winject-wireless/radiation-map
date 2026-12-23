@@ -1,0 +1,239 @@
+// 3D radiation pattern of the directional antennas, drawn on the map with the same beam
+// model as the links (patternLoss in rf.mjs). The distance from the station is the field
+// strength relative to the peak. It shows the shape and direction, not the range: the size on
+// the screen stays the same at every zoom.
+import { R, patternLoss, rad } from "./rf.mjs?v=beams";
+import { mercator } from "./terrain.mjs?v=beams";
+
+const FLOOR = Math.sqrt(30 / 12) * 1.02, // beamwidths from the axis to the 30 dB limit
+  INNER = 22, // steps from the axis to that limit
+  OUTER = 5; // steps over the rest
+
+// Angles from -end to end in degrees, close together up to `beam`.
+function steps(beam, end) {
+  const inner = beam > 0 ? Math.min(end, beam) : end,
+    half = [];
+  for (let i = 1; i <= INNER; i++) half.push((inner * i) / INNER);
+  for (let i = 1; i <= OUTER; i++) half.push(inner + ((end - inner) * i) / OUTER);
+  return [...half.map((x) => -x).reverse(), 0, ...half];
+}
+// Unit direction [east, north, up] of an antenna aimed at peak = { azimuth, tilt }: `side`
+// degrees around its own upright axis (clockwise) and `v` degrees above its beam plane.
+export function direction(side, v, peak) {
+  const [s, w, t, z] = [side, v, peak.tilt, peak.azimuth].map(rad),
+    forward = Math.cos(w) * Math.cos(s),
+    right = Math.cos(w) * Math.sin(s),
+    ahead = forward * Math.cos(t) - Math.sin(w) * Math.sin(t);
+  return [
+    ahead * Math.sin(z) + right * Math.cos(z),
+    ahead * Math.cos(z) - right * Math.sin(z),
+    forward * Math.sin(t) + Math.sin(w) * Math.cos(t),
+  ];
+}
+export const NUMBERS = 9; // per vertex: position, normal, then loss, side and v
+// Surface with radius 1 at the peak: { vertices, triangles }.
+export function beamMesh(a, peak) {
+  const rows = steps(a.beamV * FLOOR, 90),
+    size = 2 * (INNER + OUTER) + 1,
+    vertices = new Float32Array(rows.length * size * NUMBERS),
+    triangles = new Uint16Array((rows.length - 1) * (size - 1) * 6);
+  let n = 0;
+  rows.forEach((v) => {
+    // Towards the axis the same loss covers a wider angle.
+    const level = Math.cos(rad(v));
+    for (const side of steps((a.beamH * FLOOR) / Math.max(level, 1e-6), 180)) {
+      const loss = patternLoss(a, side * level, v),
+        r = 10 ** (-loss / 20);
+      vertices.set(direction(side, v, peak).map((x) => x * r), n);
+      vertices.set([loss, side, v], n + 6);
+      n += NUMBERS;
+    }
+  });
+  n = 0;
+  for (let i = 0; i < rows.length - 1; i++)
+    for (let j = 0; j < size - 1; j++) {
+      const p = i * size + j;
+      triangles.set([p, p + 1, p + size, p + 1, p + size + 1, p + size], n);
+      n += 6;
+    }
+  addNormals(vertices, triangles);
+  return { vertices, triangles };
+}
+function addNormals(vertices, triangles) {
+  const at = (i) => vertices.subarray(i * NUMBERS, i * NUMBERS + 3);
+  for (let t = 0; t < triangles.length; t += 3) {
+    const corners = triangles.subarray(t, t + 3),
+      [a, b, c] = [...corners].map(at),
+      [u, w] = [b, c].map((x) => [x[0] - a[0], x[1] - a[1], x[2] - a[2]]),
+      cross = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    for (const i of corners) for (let k = 0; k < 3; k++) vertices[i * NUMBERS + 3 + k] -= cross[k];
+  }
+}
+
+const VERTEX = `#version 300 es
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec3 pattern;
+uniform mat4 matrix;
+out vec3 facing;
+out vec3 value;
+void main() {
+  facing = normal;
+  value = pattern;
+  gl_Position = matrix * vec4(position, 1.0);
+}`,
+  FRAGMENT = `#version 300 es
+precision highp float;
+in vec3 facing;
+in vec3 value;
+uniform float thickness;
+out vec4 result;
+float line(float x, float width) {
+  float pixels = abs(x) / max(fwidth(x), 1e-5);
+  return 1.0 - smoothstep(width * 0.5, width * 0.5 + 1.0, pixels);
+}
+void main() {
+  float loss = value.x;
+  vec3 color = mix(vec3(1.0, 0.27, 0.2), vec3(1.0, 0.72, 0.15), smoothstep(0.0, 3.0, loss));
+  color = mix(color, vec3(0.3, 0.85, 0.45), smoothstep(3.0, 8.0, loss));
+  color = mix(color, vec3(0.2, 0.5, 1.0), smoothstep(8.0, 20.0, loss));
+  vec3 n = facing / max(length(facing), 1e-9);
+  color *= 0.6 + 0.4 * abs(dot(n, normalize(vec3(0.45, -0.35, 0.8))));
+  // White outline at half power, thin lines through the middle of the beam in both planes.
+  float half_power = line(loss - 3.0, 2.5 * thickness),
+    middle = 0.55 * max(line(value.y, thickness), line(value.z, thickness));
+  float white = max(half_power, middle);
+  float alpha = mix(0.5, 1.0, white);
+  result = vec4(mix(color, vec3(1.0), white) * alpha, alpha);
+}`;
+
+// matrix (column-major) after moving to (x, y, z) and scaling, north up.
+export function placed(m, [x, y, z], s) {
+  const out = new Float32Array(16);
+  for (let i = 0; i < 4; i++) {
+    out[i] = m[i] * s;
+    out[4 + i] = -m[4 + i] * s; // Mercator y grows southwards
+    out[8 + i] = m[8 + i] * s;
+    out[12 + i] = m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i];
+  }
+  return out;
+}
+
+// MapLibre custom layer. update() takes [{ lat, lon, beamH, beamV, peak, height, amsl }] with
+// the antenna height in metres above ground, or above sea level if amsl.
+export class BeamLayer {
+  id = "antenna-beams";
+  type = "custom";
+  renderingMode = "2d";
+  #beams = [];
+  #meshes = new Map(); // shape and direction -> buffers
+  #program = null;
+  #map = null;
+  #gl = null;
+  update(beams) {
+    this.#beams = beams;
+    this.#map?.triggerRepaint();
+  }
+  onAdd(map, gl) {
+    this.#map = map;
+    this.#gl = gl;
+    this.#meshes.clear();
+    this.#program = null;
+    if (!(globalThis.WebGL2RenderingContext && gl instanceof WebGL2RenderingContext)) return;
+    const program = gl.createProgram();
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, VERTEX],
+      [gl.FRAGMENT_SHADER, FRAGMENT],
+    ]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      console.warn("Antenna beams: " + gl.getProgramInfoLog(program));
+      return;
+    }
+    this.#program = program;
+  }
+  onRemove(map, gl) {
+    for (const mesh of this.#meshes.values()) this.#drop(mesh);
+    this.#meshes.clear();
+    if (this.#program) gl.deleteProgram(this.#program);
+    this.#program = this.#map = null;
+  }
+  #drop({ array, vertices, triangles }) {
+    this.#gl.deleteVertexArray(array);
+    this.#gl.deleteBuffer(vertices);
+    this.#gl.deleteBuffer(triangles);
+  }
+  #mesh(beam) {
+    const key = [beam.beamH, beam.beamV, beam.peak.azimuth, beam.peak.tilt].join();
+    let mesh = this.#meshes.get(key);
+    if (mesh) return [key, mesh];
+    const gl = this.#gl,
+      data = beamMesh(beam, beam.peak);
+    mesh = {
+      array: gl.createVertexArray(),
+      vertices: gl.createBuffer(),
+      triangles: gl.createBuffer(),
+      count: data.triangles.length,
+    };
+    gl.bindVertexArray(mesh.array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vertices);
+    gl.bufferData(gl.ARRAY_BUFFER, data.vertices, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.triangles);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.triangles, gl.STATIC_DRAW);
+    for (let i = 0; i < 3; i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, 3, gl.FLOAT, false, NUMBERS * 4, i * 12);
+    }
+    gl.bindVertexArray(null);
+    this.#meshes.set(key, mesh);
+    return [key, mesh];
+  }
+  render(gl, { defaultProjectionData }) {
+    if (!this.#program) return;
+    const map = this.#map,
+      { clientWidth, clientHeight } = map.getCanvas(),
+      pixels = Math.min(190, Math.max(80, Math.min(clientWidth, clientHeight) * 0.33)),
+      size = pixels / (512 * 2 ** map.getZoom()),
+      used = new Set();
+    gl.useProgram(this.#program);
+    gl.uniform1f(
+      gl.getUniformLocation(this.#program, "thickness"),
+      globalThis.devicePixelRatio || 1,
+    );
+    // Hills do not hide a beam: its size is not a distance on the ground.
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.frontFace(gl.CCW);
+    for (const beam of this.#beams) {
+      const [key, mesh] = this.#mesh(beam),
+        { u, v } = mercator(beam),
+        // Null without 3D terrain. The map is flat at height 0 then.
+        ground = map.queryTerrainElevation([beam.lon, beam.lat]),
+        height = beam.amsl ? (ground === null ? 0 : beam.height) : (ground ?? 0) + beam.height,
+        z = height / (2 * Math.PI * R * Math.cos(rad(beam.lat)));
+      used.add(key);
+      gl.uniformMatrix4fv(
+        gl.getUniformLocation(this.#program, "matrix"),
+        false,
+        placed(defaultProjectionData.mainMatrix, [u, v, z], size),
+      );
+      gl.bindVertexArray(mesh.array);
+      for (const face of [gl.FRONT, gl.BACK]) {
+        gl.cullFace(face); // the far side first, then the near side over it
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+    gl.bindVertexArray(null);
+    for (const [key, mesh] of this.#meshes)
+      if (!used.has(key)) {
+        this.#drop(mesh);
+        this.#meshes.delete(key);
+      }
+  }
+}

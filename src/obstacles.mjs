@@ -1,7 +1,7 @@
-import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=gpu-paths";
-import { decodeBuildings } from "./mvt.mjs?v=gpu-paths";
-import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=gpu-paths";
-import { TileStore } from "./tiles.mjs?v=gpu-paths";
+import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=beams";
+import { decodeBuildings } from "./mvt.mjs?v=beams";
+import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=beams";
+import { TileStore } from "./tiles.mjs?v=beams";
 
 export const BUILDING_Z = 14,
   CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile

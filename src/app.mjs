@@ -1,3 +1,4 @@
+import { BeamLayer } from "./beams.mjs?v=beams";
 import * as views from "./profile-view.mjs?v=profile";
 import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
@@ -7,7 +8,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=gpu-paths";
+} from "./coverage-map.mjs?v=beams";
 import {
   metaTile,
   registerOverlays,
@@ -15,14 +16,14 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=gpu-paths";
+} from "./overlays.mjs?v=beams";
 import {
   CoveragePool,
   gpuWorkers,
   mapBytes,
   shareFlat,
   workerCount,
-} from "./coverage-pool.mjs?v=gpu-paths";
+} from "./coverage-pool.mjs?v=beams";
 import {
   Obstacles,
   CANOPY_SERVER,
@@ -31,12 +32,12 @@ import {
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=gpu-paths";
-import { Completion } from "./completion.mjs?v=gpu-paths";
+} from "./obstacles.mjs?v=beams";
+import { Completion } from "./completion.mjs?v=beams";
 import { initTabs } from "./tabs.mjs?v=tabs";
 import { watchUpdates } from "./update.mjs?v=update";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=gpu-paths";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=beams";
 import {
   R,
   C,
@@ -50,13 +51,15 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=gpu-paths";
+  deg,
+  rad,
+} from "./rf.mjs?v=beams";
 import {
   Terrain,
   TILE_ENDPOINT,
   mercator,
   terrainSampler,
-} from "./terrain.mjs?v=gpu-paths";
+} from "./terrain.mjs?v=beams";
 import {
   cleanStations,
   cleanView,
@@ -64,7 +67,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=gpu-paths";
+} from "./workspace.mjs?v=beams";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -161,10 +164,12 @@ function updateDirections() {
   $("dirAB").textContent = a + " → " + b + " · RX at " + b;
   $("dirBA").textContent = b + " → " + a + " · RX at " + a;
 }
-// Index of the station that station i follows, or -1. Only a directional antenna of the
-// origin can follow. Another station keeps its choice for when it becomes the origin.
+// The origin and the candidate can follow a station. Others keep their choice for when they
+// become one of them.
+const canFollow = (i) => i === +$("origin").value || i === +$("candidate").value;
+// Index of the station that the directional antenna of station i follows, or -1.
 const followed = (i) =>
-  i === +$("origin").value && stations[i].antenna === "directional"
+  canFollow(i) && stations[i].antenna === "directional"
     ? stations.findIndex((s) => s.name === stations[i].follow)
     : -1;
 // Moving or changing station i changes the coverage.
@@ -189,8 +194,9 @@ async function antennaAltitude(station, missing) {
   const { u, v } = mercator(station);
   return altitude(station, ground(u, v));
 }
-// Station i for a link or a coverage run. An origin that follows a station is aimed at the
-// place of that station, in coverage too, so the grid shows the beam in that direction.
+// Station i for a link or a coverage run. A station that follows another one is aimed at the
+// place of that one, in coverage too. So the grid shows the beam of the origin in that
+// direction, and a candidate that turns to the followed station from every cell.
 // missing is as in antennaAltitude().
 async function radio(i, missing) {
   const target = followed(i),
@@ -204,7 +210,7 @@ async function radio(i, missing) {
   s.track = { both, at: { lat: at.lat, lon: at.lon, z } };
   return s;
 }
-// Shows where a following origin points. Its fields are read-only then, and get the entered
+// Shows where a following antenna points. Its fields are read-only then, and get the entered
 // angles back afterwards.
 async function updateAim() {
   const id = readingRevision,
@@ -236,6 +242,9 @@ async function updateAim() {
 }
 function showAim(i, angles, following) {
   const s = stations[i];
+  if (following && Number.isFinite(angles.azimuth + angles.tilt)) aims.set(s, angles);
+  else aims.delete(s);
+  updateBeams();
   for (const [key, digits, follows] of [
     ["azimuth", 1, following],
     ["tilt", 2, following && s.followAxes === "both"],
@@ -247,13 +256,13 @@ function showAim(i, angles, following) {
     el.disabled = follows;
   }
 }
-// Beam and direction show for a directional antenna only. The card of the origin has the
+// Beam and direction show for a directional antenna only. The origin and candidate have the
 // choice of all other stations to follow.
 function updateAntennaControls() {
   [...$("stations").children].forEach((card, i) => {
     card.querySelector('[data-key="antenna"]').value = stations[i].antenna;
     card.querySelector(".directional").hidden = stations[i].antenna !== "directional";
-    card.querySelector(".follow").hidden = i !== +$("origin").value;
+    card.querySelector(".follow").hidden = !canFollow(i);
     const list = card.querySelector('[data-key="follow"]');
     list.replaceChildren(
       new Option("Not following", ""),
@@ -369,7 +378,7 @@ function appendStation(i) {
   <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(heightFields)}</div>
   <fieldset><legend>Antenna</legend><div class="fieldrow"><label title="Isotropic: the full gain in every direction. Directional: a beam with a width and a direction.">Type<select autocomplete="off" data-radio="${i}" data-key="antenna"><option value="isotropic">Isotropic</option><option value="directional">Directional</option></select></label>${inputs(gainFields)}</div>
   <div class="directional"><div class="fieldrow">${inputs(beamFields)}</div>
-  <div class="fieldrow follow"><label title="Keeps the antenna of the origin aimed at another station">Follow station<select autocomplete="off" data-radio="${i}" data-key="follow"></select></label><label>Follow with<select autocomplete="off" data-radio="${i}" data-key="followAxes"><option value="both">Both axes</option><option value="azimuth">Azimuth only</option></select></label></div>
+  <div class="fieldrow follow"><label title="Keeps this antenna aimed at another station">Follow station<select autocomplete="off" data-radio="${i}" data-key="follow"></select></label><label>Follow with<select autocomplete="off" data-radio="${i}" data-key="followAxes"><option value="both">Both axes</option><option value="azimuth">Azimuth only</option></select></label></div>
   <div class="fieldrow">${inputs(aimFields)}</div></div></fieldset>
   <fieldset><legend>TX <output id="eirp${i}" title="Peak EIRP: TX power plus antenna gain"></output></legend><div class="fieldrow">${inputs(txFields)}</div></fieldset>
   <fieldset><legend>RX <output id="receiveGain${i}" title="Antenna gain plus LNA gain"></output></legend><div class="fieldrow">${inputs(rxFields)}</div></fieldset>
@@ -526,7 +535,47 @@ function lineData() {
     properties: {},
   };
 }
+// 3D pattern and heading arrow of every directional antenna.
+const beamLayer = new BeamLayer(),
+  aims = new WeakMap(); // station that follows another one -> its last direction
+const peakOf = (s) => (followed(stations.indexOf(s)) >= 0 && aims.get(s)) || s;
+// Arrows on the markers. A tilted map shortens directions away from the viewer.
+function updateHeadings() {
+  if (!map) return;
+  const pitch = rad(map.getPitch());
+  stations.forEach((s, i) => {
+    const el = markers[i]?.getElement();
+    if (!el) return;
+    const arrow = el.querySelector(".heading"),
+      turn = rad(peakOf(s).azimuth - map.getBearing()),
+      right = Math.sin(turn),
+      up = Math.cos(turn) * Math.cos(pitch);
+    arrow.toggleAttribute("hidden", s.antenna !== "directional");
+    arrow.style.transform = `rotate(${deg(Math.atan2(right, up))}deg)`;
+    // Leaves room for an arrow that points at the label.
+    el.classList.toggle("down", s.antenna === "directional" && up < -0.5 * Math.hypot(right, up));
+  });
+}
+function updateBeams() {
+  updateHeadings();
+  const directional = stations.filter(hasBeam);
+  $("beamsTool").hidden = !directional.length;
+  beamLayer.update(
+    $("beams").checked
+      ? directional.map((s) => ({
+          lat: s.lat,
+          lon: s.lon,
+          beamH: s.beamH,
+          beamV: s.beamV,
+          peak: peakOf(s),
+          height: s.agl,
+          amsl: s.reference === "AMSL",
+        }))
+      : [],
+  );
+}
 function updateLine() {
+  updateBeams();
   if (map?.getSource("radio-link")) {
     map.getSource("radio-link").setData(lineData());
     map.setPaintProperty(
@@ -1099,6 +1148,7 @@ function installLayers() {
           "line-dasharray": [2, 2],
         },
       });
+    if (!map.getLayer(beamLayer.id)) map.addLayer(beamLayer);
     updateLine();
     applyToggles();
     if (coverage) addCoverage(coverage);
@@ -1145,6 +1195,10 @@ function addMarker(i) {
   el.className = "marker " + (i > 1 ? "extra" : i ? "b" : "a");
   el.textContent = pointName(i);
   el.append(document.createElement("small"));
+  el.insertAdjacentHTML(
+    "beforeend",
+    '<svg class="heading" viewBox="-32 -32 64 64" aria-hidden="true" hidden><path d="M0-30 8-18.5a20 20 0 0 0-16 0z"/></svg>',
+  );
   let marker = new maplibregl.Marker({ element: el, draggable: true })
     .setLngLat([stations[i].lon, stations[i].lat])
     .addTo(map);
@@ -1230,6 +1284,8 @@ function initMap() {
     map.on("mousemove", inspectSurface);
     map.on("click", inspectSurface);
     map.on("zoom", zoomStatus);
+    map.on("rotate", updateHeadings);
+    map.on("pitch", updateHeadings);
     map.on("load", () => {
       zoomStatus();
       $("systemStatus").textContent = "Map ready · global DEM z12";
@@ -1253,6 +1309,7 @@ function initMap() {
         $("mapNote").textContent = HINT;
     });
     stations.forEach((_, i) => addMarker(i));
+    updateBeams();
     updateReadings();
     map.on("click", (e) => {
       if (pin === null || e.originalEvent?.target?.closest?.(".marker")) return;
@@ -1292,7 +1349,7 @@ function addCoverage(data) {
         type: "raster",
         source: "coverage-raster",
         paint: {
-          "raster-opacity": 0.68,
+          "raster-opacity": +$("coverageAlpha").value / 100,
           "raster-resampling": "nearest",
           "raster-fade-duration": 0,
         },
@@ -1471,10 +1528,10 @@ for (const el of document.querySelectorAll("input,select")) {
 }
 // Inputs with a fixed id, except stations, imported files and the ArcGIS key.
 const FIELDS = [
-  ...["metric", "radius", "levels", "gridMin", "gridMax"],
+  ...["metric", "coverageAlpha", "radius", "levels", "gridMin", "gridMax"],
   ...["rssiMin", "rssiMax", "rssiThreshold"],
   ...["useBuildings", "useTrees", "canopyServer", "frequency", "model", "step", "kfactor"],
-  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible"],
+  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "beams"],
   ...["elevation", "elevationAlpha", "vegetation", "vegetationAlpha"],
 ];
 for (const id of FIELDS) {
@@ -1637,7 +1694,7 @@ async function runCoverage() {
       began = performance.now(),
       mine = new CoveragePool(
         () =>
-          new Worker(new URL("./coverage-worker.mjs?v=gpu-paths", import.meta.url), {
+          new Worker(new URL("./coverage-worker.mjs?v=beams", import.meta.url), {
             type: "module",
           }),
         count,
@@ -1818,6 +1875,14 @@ for (const id of ["shade", "contours", "terrain3d", "coverageVisible"])
     applyToggles();
     zoomStatus();
   };
+$("beams").onchange = updateBeams;
+const showOpacity = () => ($("coverageOpacity").textContent = $("coverageAlpha").value + "%");
+$("coverageAlpha").oninput = () => {
+  showOpacity();
+  if (map?.getLayer("coverage-raster"))
+    map.setPaintProperty("coverage-raster", "raster-opacity", +$("coverageAlpha").value / 100);
+};
+showOpacity();
 for (const id of ["model", "step", "kfactor", "frequency"])
   $(id).onchange = () => {
     if (id !== "model") normalizeNumber(id);

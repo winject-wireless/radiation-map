@@ -4,7 +4,7 @@ import {
   link,
   interpolate,
   R,
-} from "./rf.mjs?v=gpu-paths";
+} from "./rf.mjs?v=beams";
 import {
   RAY,
   RESULT,
@@ -12,11 +12,11 @@ import {
   reduceProfiles,
   refractivity,
   treeReach,
-} from "./diffraction.mjs?v=gpu-paths";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=gpu-paths";
-import { MAX_CELLS, PATH, TRACE, WORLD } from "./coverage-gpu.mjs?v=gpu-paths";
-import { mercator, unproject } from "./terrain.mjs?v=gpu-paths";
-import { obstructionSampler } from "./obstacles.mjs?v=gpu-paths";
+} from "./diffraction.mjs?v=beams";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=beams";
+import { MAX_CELLS, PATH, TRACE, WORLD } from "./coverage-gpu.mjs?v=beams";
+import { mercator, unproject } from "./terrain.mjs?v=beams";
+import { obstructionSampler } from "./obstacles.mjs?v=beams";
 
 const BATCH = 4096, // cells
   MAX_SEGMENTS = 4096, // same limit as the point link profile
