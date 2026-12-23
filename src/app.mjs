@@ -544,7 +544,7 @@ function updateBeams() {
     size = (s) => signalRange(eirp(s), level, frequency() * 1e6),
     metres = (d) => (d < 1000 ? f(d, d < 10 ? 1 : 0) + " m" : f(d / 1000, d < 1e5 ? 1 : 0) + " km");
   $("beamsReach").textContent = directional.map((s) => s.name + " " + metres(size(s))).join(" · ");
-  $("beamsTool").hidden = $("beamsRow").hidden = $("beamsEdge").hidden = !directional.length;
+  $("beamsTool").hidden = !directional.length;
   beamLayer.opacity = +$("beamsAlpha").value / 100;
   beamLayer.update(
     $("beams").checked

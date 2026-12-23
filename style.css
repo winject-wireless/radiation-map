@@ -748,8 +748,8 @@ button:hover {
 .station-body .fieldrow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .station-body label {min-width:0}
 
-#surfaceTools summary {cursor:pointer;font-size: var(--fs);font-weight:600;color:#b9deff;padding:5px}
-#surfaceTools:has(input:checked) summary {color:#78e7bd}
+:is(#surfaceTools, #beamsTool) summary {cursor:pointer;font-size: var(--fs);font-weight:600;color:#b9deff;padding:5px}
+:is(#surfaceTools, #beamsTool):has(input:checked) summary {color:#78e7bd}
 .surface-panel {position:absolute;top:calc(100% + 5px);left:0;z-index:4;display:grid;gap:6px;width:min(282px,calc(100vw - 48px));background:#101c2af7;border:1px solid var(--edge);padding:12px;border-radius:10px;box-shadow:0 6px 18px #0005}
 .map-tools .surface-panel label {width:100%;margin:0;font-size: var(--fs)}
 .surface-panel output {margin-left:auto;color:#80e5c5;font-variant-numeric:tabular-nums}
@@ -918,7 +918,7 @@ section > label {
   width: 130px;
   padding: 2px 4px;
 }
-#surfaceTools summary {
+:is(#surfaceTools, #beamsTool) summary {
   padding: 2px 4px;
   font-size: var(--fs-s);
 }
@@ -994,7 +994,7 @@ footer {
   margin-right: 4px;
 }
 .map-tools label.tool,
-#surfaceTools summary {
+:is(#surfaceTools, #beamsTool) summary {
   position: relative;
   display: grid;
   place-items: center;
@@ -1007,21 +1007,21 @@ footer {
   cursor: pointer;
   list-style: none;
 }
-#surfaceTools summary::-webkit-details-marker {
+:is(#surfaceTools, #beamsTool) summary::-webkit-details-marker {
   display: none;
 }
 .map-tools label.tool:hover,
-#surfaceTools summary:hover {
+:is(#surfaceTools, #beamsTool) summary:hover {
   background: #1d344b;
   color: var(--text);
 }
 .map-tools label.tool:has(input:checked),
-#surfaceTools[open] summary {
+:is(#surfaceTools, #beamsTool)[open] summary {
   background: #1b4f7e;
   border-color: #3b8fd9;
   color: white;
 }
-#surfaceTools:has(input:checked) summary {
+:is(#surfaceTools, #beamsTool):has(input:checked) summary {
   color: white;
 }
 .map-tools label.tool:has(input:disabled) {
@@ -1029,7 +1029,7 @@ footer {
   cursor: default;
 }
 .map-tools label.tool:has(input:focus-visible),
-#surfaceTools summary:focus-visible {
+:is(#surfaceTools, #beamsTool) summary:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 1px;
 }
@@ -1407,13 +1407,9 @@ label.opacity {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-#beamsEdge input {
-  flex: 0 0 64px;
-  height: auto;
-  padding: 3px 6px;
-}
-#beamsEdge output {
-  flex: 1;
+#beamsLevel {
+  width: 72px;
+  margin-left: auto;
 }
 /* The beam button still fits in one row on a narrow phone. */
 @media (max-width: 400px) {
