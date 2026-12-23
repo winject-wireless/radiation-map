@@ -1,25 +1,30 @@
 import { terrainSampler } from "./terrain.mjs?v=canopy-server";
-import { calculate, accelerator } from "./coverage.mjs?v=canopy-server";
-// data.passes lists the positions of each quality level, coarse first.
+import { calculate, accelerator } from "./coverage.mjs?v=worker-pool";
+// One worker of a CoveragePool. The first message holds the terrain and the radios. Each
+// chunk after it holds the positions of some cells of one quality level.
+let config, ground, gpu;
 self.onmessage = async ({ data }) => {
   try {
-    const { passes, tiles, wide, ...config } = data;
-    const gpu =
-      config.opts.model === "terrain"
-        ? await accelerator().catch(() => null)
-        : null;
-    const ground = terrainSampler(tiles, wide);
-    for (let pass = 0; pass < passes.length; pass++)
-      await calculate(
-        { ...config, positions: passes[pass] },
-        ground,
-        gpu,
-        (start, result, engine) =>
-          postMessage(
-            { pass, start, result, engine },
-            Object.values(result).map((array) => array.buffer),
-          ),
+    if (data.setup) {
+      const { tiles, wide, ...rest } = data.setup;
+      config = rest;
+      ground = terrainSampler(tiles, wide);
+      gpu =
+        config.opts.model === "terrain"
+          ? await accelerator().catch(() => null)
+          : null;
+      return;
+    }
+    const { pass, start, positions } = data.chunk;
+    await calculate({ ...config, positions }, ground, gpu, (first, result, engine) => {
+      // calculate() gives the GPU up for the rest of its call when it fails once. Not trying
+      // again for every chunk.
+      if (engine === "CPU") gpu = null;
+      postMessage(
+        { pass, start: start + first, result, engine },
+        Object.values(result).map((array) => array.buffer),
       );
+    });
     postMessage({ done: true });
   } catch (e) {
     postMessage({ error: e.message });

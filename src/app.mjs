@@ -13,6 +13,7 @@ import {
   ramps,
   canopyBounds,
 } from "./overlays.mjs?v=canopy-server";
+import { CoveragePool, mapBytes, workerCount } from "./coverage-pool.mjs?v=worker-pool";
 import {
   Obstacles,
   CANOPY_SERVER,
@@ -127,7 +128,7 @@ let pin = null,
   unplaced = null, // station just added, dropped again if its placement is cancelled
   auto = false,
   refresh,
-  worker;
+  pool;
 const HINT = "Drag a point or select its pin to place it.",
   ESRI_ERROR = "Esri World Imagery unavailable here. Try another basemap.";
 const pointName = (i) => stations[i].name;
@@ -491,8 +492,8 @@ function updateLine() {
 function stopJob() {
   ++job;
   clearTimeout(refresh);
-  worker?.terminate();
-  worker = null;
+  pool?.stop();
+  pool = null;
   $("run").disabled = false;
   $("cancel").hidden = true;
   $("progress").hidden = true;
@@ -1442,20 +1443,36 @@ async function runCoverage() {
     if (!total && !target.extent)
       throw Error("No grid point in this area. Use a finer grid or a larger radius.");
     if (!total) return finish();
-    worker = new Worker(
-      new URL("./coverage-worker.mjs?v=canopy-server", import.meta.url),
-      {
-        type: "module",
+    // The workers take the ground only, not how it was made.
+    const ground = groundTiles(tiles, layers),
+      setup = {
+        a,
+        b,
+        opts,
+        step: step(),
+        layers: obstacles.active ? { ...layers, surface: null } : null,
+        tiles: ground,
+        wide,
       },
-    );
-    worker.onerror = (e) => fail(e.message || "Coverage worker unavailable");
-    worker.onmessage = ({ data }) => {
-      if (id !== job) return;
-      if (data.error) return fail(data.error);
-      try {
-        if (data.done) return finish();
-        const { pass, start, result } = data,
-          { scale } = passes[pass],
+      count = workerCount({
+        bytes:
+          mapBytes(ground, wide?.tiles, layers.buildings, layers.trees) +
+          (layers.canopy?.data?.byteLength ?? 0),
+        cores: navigator.hardwareConcurrency,
+        memory: navigator.deviceMemory,
+      }),
+      mine = new CoveragePool(
+        () =>
+          new Worker(new URL("./coverage-worker.mjs?v=worker-pool", import.meta.url), {
+            type: "module",
+          }),
+        opts.model === "terrain" ? count : 1, // the other models are quick
+      );
+    pool = mine;
+    mine
+      .run(setup, passes, (pass, start, result, used) => {
+        if (id !== job) return;
+        const { scale } = passes[pass],
           size = result.state.length;
         // Show each finished level, and long ones on the way.
         if (pass !== drawnPass || performance.now() - drawnAt > 2000) {
@@ -1467,7 +1484,7 @@ async function runCoverage() {
         for (const state of result.state) if (state >= BLOCKED) unavailable++;
         counts.set(scale, (counts.get(scale) ?? 0) + size);
         finished += size;
-        engine = data.engine;
+        engine = used;
         $("progress").value = finished / total;
         $("mapNote").textContent =
           engine +
@@ -1476,25 +1493,11 @@ async function runCoverage() {
           " · " +
           Math.round((finished / total) * 100) +
           "%";
-      } catch (e) {
-        fail(e.message);
-      }
-    };
-    const positions = passes.map((p) => p.positions);
-    worker.postMessage(
-      {
-        a,
-        b,
-        opts,
-        step: step(),
-        // The worker needs the ground only, not how it was made.
-        layers: obstacles.active ? { ...layers, surface: null } : null,
-        tiles: groundTiles(tiles, layers),
-        wide,
-        passes: positions,
-      },
-      positions.map((p) => p.buffer), // handed over, not copied
-    );
+      })
+      .then(() => {
+        if (id === job) finish();
+      })
+      .catch((e) => fail(e.message));
   } catch (e) {
     fail(e.message);
   }

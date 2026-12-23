@@ -96,7 +96,8 @@ function agrees(result, samples, rays, k, hz) {
 }
 const BATCH = 4096,
   MAX_SEGMENTS = 4096, // same limit as the point link profile
-  MAX_SAMPLES = 2 ** 22;
+  MAX_SAMPLES = 2 ** 22,
+  buffers = {};
 // Calculates both directions from origin a to candidate radio b at each position.
 // positions holds Web Mercator u, v pairs. ground(u, v) returns elevation there, NaN when
 // missing, and sets ground.missed to the relative pixel width where it is coarser than usual.
@@ -124,8 +125,9 @@ export async function calculate(config, ground, gpu, onBatch) {
   };
   const total = positions.length / 2,
     reach = [a, b].map((s) => treeReach(s.freq * 1e6));
-  const samples = new Float32Array(2 * MAX_SAMPLES);
-  const rays = new Float64Array(BATCH * RAY);
+  // Kept between calls: a worker calculates many chunks, and 32 MB each would only be garbage.
+  const samples = (buffers.samples ??= new Float32Array(2 * MAX_SAMPLES));
+  const rays = (buffers.rays ??= new Float64Array(BATCH * RAY));
   if (opts.model !== "terrain") gpu = null;
   let trusted = false;
   for (let i = 0; i < total; ) {
