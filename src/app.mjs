@@ -1,3 +1,4 @@
+import * as views from "./profile-view.mjs?v=profile";
 import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
 import { setText } from "./icons.mjs?v=icons";
@@ -730,19 +731,83 @@ function probePoint() {
   }
   return point;
 }
-function moveProbe(e) {
-  const { left, width } = $("profile").getBoundingClientRect(),
-    x = e.clientX - left - PROFILE_LEFT;
-  probe = clamp(x / Math.max(1, width - PROFILE_LEFT - PROFILE_RIGHT), 0, 1);
+let view = views.FULL, // part of the link shown in the profile
+  viewLink = ""; // the link it belongs to
+const fingers = new Map(); // pointers on the profile: id -> place across the plot
+function profileAt(e) {
+  const { left, width } = $("profile").getBoundingClientRect();
+  return (e.clientX - left - PROFILE_LEFT) / Math.max(1, width - PROFILE_LEFT - PROFILE_RIGHT);
+}
+// At least 8 samples stay visible.
+const smallestView = () => Math.min(1, 8 / Math.max(8, (lastResult?.g.points.length ?? 1) - 1));
+function setView(next) {
+  view = next;
   drawProfile();
 }
-$("profile").addEventListener("pointerdown", moveProbe);
-$("profile").addEventListener("pointermove", moveProbe);
-$("profile").addEventListener("pointerleave", () => {
+function moveProbe(e) {
+  probe = clamp(views.fraction(view, clamp(profileAt(e), 0, 1)), 0, 1);
+  drawProfile();
+}
+$("profile").addEventListener("pointerdown", (e) => {
+  fingers.set(e.pointerId, profileAt(e));
+  if (fingers.size > 1) probe = null;
+  // A mouse keeps dragging the zoomed profile outside of it.
+  if (e.pointerType === "mouse") $("profile").setPointerCapture(e.pointerId);
+  if (fingers.size === 1) moveProbe(e);
+});
+$("profile").addEventListener("pointermove", (e) => {
+  if (!fingers.has(e.pointerId)) return moveProbe(e);
+  const before = [...fingers.values()],
+    at = profileAt(e);
+  fingers.set(e.pointerId, at);
+  if (fingers.size === 2)
+    setView(views.pinch(view, before, [...fingers.values()], smallestView()));
+  else if (fingers.size === 1) {
+    if (e.pointerType === "mouse") view = views.pan(view, at - before[0]);
+    moveProbe(e);
+  }
+});
+for (const type of ["pointerup", "pointercancel"])
+  $("profile").addEventListener(type, (e) => fingers.delete(e.pointerId));
+$("profile").addEventListener("pointerleave", (e) => {
+  fingers.delete(e.pointerId);
   probe = null;
   drawProfile();
 });
+// Two fingers belong to the profile, one finger up or down still scrolls the panel.
+for (const type of ["touchstart", "touchmove"])
+  $("profile").addEventListener(
+    type,
+    (e) => {
+      if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+    },
+    { passive: false },
+  );
+$("profile").addEventListener(
+  "wheel",
+  (e) => {
+    if (!lastResult) return;
+    const unit = e.deltaMode === 1 ? 16 : 1, // lines or pixels
+      sideways = e.shiftKey ? e.deltaY || e.deltaX : Math.abs(e.deltaX) > Math.abs(e.deltaY) && e.deltaX;
+    // Nothing left to zoom out of: let the page scroll.
+    if (views.isFull(view) && (sideways || e.deltaY >= 0)) return;
+    e.preventDefault();
+    view = sideways
+      ? views.pan(view, (-sideways * unit) / $("profile").clientWidth)
+      : views.zoom(view, Math.exp((-e.deltaY * unit) / 300), clamp(profileAt(e), 0, 1), smallestView());
+    moveProbe(e);
+  },
+  { passive: false },
+);
+$("profile").addEventListener("dblclick", () => setView(views.FULL));
+$("profileReset").onclick = () => setView(views.FULL);
 function drawProfile() {
+  // Another link starts with all of it.
+  if (viewLink !== names().join("-")) {
+    viewLink = names().join("-");
+    view = views.FULL;
+  }
+  $("profileReset").hidden = views.isFull(view) || !lastResult || $("profile").hidden;
   const point = probePoint();
   const canvas = $("profile"),
     w = canvas.clientWidth,
@@ -768,15 +833,21 @@ function drawProfile() {
         x.line - 0.6 * Math.sqrt(Math.max(0, (wave * x.d * (g.d - x.d)) / g.d)),
     ),
     ys = p.map((x) => x.h + x.bulge),
-    min = Math.min(...ys, ...lower, g.zA, g.zB) - 5,
-    max =
-      Math.max(...ys.map((y, i) => y + Math.abs(p[i].obstacle)), g.zA, g.zB) +
-      5,
+    // Samples in view and one more on each side; the height scale fits them.
+    first = Math.max(0, Math.floor(view.from * (p.length - 1))),
+    last = Math.min(p.length - 1, Math.ceil(view.to * (p.length - 1))),
+    seen = p.slice(first, last + 1),
+    lines = [p[first].line, p[last].line],
+    min = Math.min(...ys.slice(first, last + 1), ...lower.slice(first, last + 1), ...lines) - 5,
+    max = Math.max(...seen.map((x) => x.h + x.bulge + Math.abs(x.obstacle)), ...lines) + 5,
     left = PROFILE_LEFT,
     right = w - PROFILE_RIGHT,
-    top = 10,
+    top = 16, // room for the LOS labels
     bottom = h - 23,
-    xx = (d) => left + ((right - left) * d) / g.d,
+    start = view.from * g.d,
+    end = view.to * g.d,
+    xx = (d) => left + ((right - left) * (d - start)) / (end - start),
+    km = (d) => f(d / 1000, end - start < 2000 ? 3 : 2) + " km",
     yy = (z) => bottom - ((bottom - top) * (z - min)) / (max - min);
   c.font = "10px system-ui";
   c.strokeStyle = "#2b3846";
@@ -790,10 +861,14 @@ function drawProfile() {
     c.stroke();
     c.fillText(Math.round(z) + " m", 4, y + 3);
   }
+  c.save();
   c.beginPath();
-  c.moveTo(left, bottom);
+  c.rect(left, 0, right - left, bottom);
+  c.clip();
+  c.beginPath();
+  c.moveTo(xx(0), bottom);
   p.forEach((x, i) => c.lineTo(xx(x.d), yy(ys[i])));
-  c.lineTo(right, bottom);
+  c.lineTo(xx(g.d), bottom);
   c.closePath();
   c.fillStyle = "#4c775a66";
   c.fill();
@@ -807,12 +882,12 @@ function drawProfile() {
   p.forEach((x, i) => {
     if (!x.obstacle) return;
     const y = yy(ys[i] + Math.abs(x.obstacle)),
-      width = Math.max(1, (right - left) / (p.length - 1));
+      width = Math.max(1, (xx(g.d) - xx(0)) / (p.length - 1));
     c.fillStyle = x.obstacle > 0 ? "#ffae56" : "#52cf83";
     c.fillRect(xx(x.d) - width / 2, y, width, yy(ys[i]) - y);
   });
-  c.moveTo(left, yy(g.zA));
-  c.lineTo(right, yy(g.zB));
+  c.moveTo(xx(0), yy(g.zA));
+  c.lineTo(xx(g.d), yy(g.zB));
   c.strokeStyle = "#62b5ff";
   c.lineWidth = 1.6;
   c.stroke();
@@ -824,12 +899,31 @@ function drawProfile() {
   c.setLineDash([4, 3]);
   c.stroke();
   c.setLineDash([]);
+  c.restore();
+  const whole = (n) => Math.round(n) || 0, // no negative zero
+    // Height of the line of sight above sea level, like the ground heights. The plot
+    // raises the ground by the curvature of the Earth instead of bending the line.
+    los = (share) => {
+      const line = g.zA + (g.zB - g.zA) * share;
+      return { height: line - p[Math.round(share * (p.length - 1))].bulge, y: yy(line) };
+    };
   c.fillStyle = "#93a4b5";
-  c.fillText(names()[0] + " · 0 km", left, bottom + 15);
+  c.fillText((view.from > 0 ? "" : names()[0] + " · ") + (view.from > 0 ? km(start) : "0 km"), left, bottom + 15);
   c.textAlign = "right";
-  c.fillText(names()[1] + " · " + f(g.d / 1000, 2) + " km", right, bottom + 15);
+  c.fillText((view.to < 1 ? "" : names()[1] + " · ") + km(end), right, bottom + 15);
+  if (!point) {
+    c.fillStyle = "#62b5ff";
+    for (const [share, x, align] of [
+      [view.from, left + 4, "left"],
+      [view.to, right - 4, "right"],
+    ]) {
+      const { height, y } = los(share);
+      c.textAlign = align;
+      c.fillText("LOS " + whole(height) + " m", x, y - 5);
+    }
+    return;
+  }
   c.textAlign = "left";
-  if (!point) return;
   const x = xx(point.d);
   c.beginPath();
   c.moveTo(x, top);
@@ -841,12 +935,17 @@ function drawProfile() {
   c.arc(x, yy(point.h + point.bulge), 4, 0, 2 * Math.PI);
   c.fillStyle = "#ff5fa2";
   c.fill();
-  const whole = (n) => Math.round(n) || 0; // no negative zero
+  c.beginPath();
+  c.arc(x, yy(point.line), 3, 0, 2 * Math.PI);
+  c.fillStyle = "#62b5ff";
+  c.fill();
   // Clearance is from the line of sight down to the ground, roof or canopy.
   const text =
-      f(point.d / 1000, 2) +
-      " km · ground " +
+      km(point.d) +
+      " · ground " +
       whole(point.h) +
+      " m · LOS " +
+      whole(point.line - point.bulge) +
       " m · clearance " +
       whole(point.clear) +
       " m",

@@ -26,7 +26,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=nozoom" />
+    <link rel="stylesheet" href="./style.css?v=profile" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -35,7 +35,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=insets"></script>
+    <script type="module" src="./src/app.mjs?v=profile"></script>
   </head>
   <body>
     <header>
@@ -248,6 +248,7 @@
             <button id="profileToggle" aria-expanded="true">
               Terrain profile<span class="ic ic-chev" aria-hidden="true"></span>
             </button>
+            <button id="profileReset" title="Show the whole link" hidden>Reset zoom</button>
             <div class="profile-key">
               <span class="key-terrain">Terrain</span><span id="obstacleKey" hidden><span class="key-roof">Roof</span> <span class="key-canopy">Canopy</span></span><span class="key-los">Line of sight</span
               ><span class="key-fresnel">Fresnel 60%</span>

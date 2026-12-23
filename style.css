@@ -1382,3 +1382,8 @@ footer[data-marquee="on"]:focus-within .footer-track {
 html {
   touch-action: pan-x pan-y;
 }
+
+#profileReset {
+  margin-left: 10px;
+  padding: 0 8px;
+}
