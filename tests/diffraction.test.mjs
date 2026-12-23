@@ -4,6 +4,7 @@ import {
   RAY,
   foliageLoss,
   knifeLoss,
+  lowAntennaLoss,
   obstruction,
   reduceProfiles,
   refractivity,
@@ -140,7 +141,10 @@ test("Scatter carries the signal far beyond the horizon only", () => {
     angle = (d - Math.sqrt(2 * AE * 400) - Math.sqrt(2 * AE * 10)) / AE,
     far = sea(d);
   assert.equal(far.scattered, true);
-  near(far.solid, scatterLoss(angle, 915e6, 374), 0.2);
+  // Little is lost at these antenna heights.
+  const low = far.solid - scatterLoss(angle, 915e6, 374);
+  assert.ok(low > 0 && low < 4, low + " dB");
+  assert.equal(far.bent, sea(d, 0).solid);
   assert.ok(sea(d, 0).solid > far.solid + 40);
   // A steep hill nearby leaves no way for scatter.
   const hill = { d: 5000, a: 5, b: 5, ground: (t) => (Math.abs(t - 0.5) < 0.05 ? 200 : 0) };
@@ -153,4 +157,36 @@ test("An island does not make the signal behind it stronger than over open sea",
     ridge = (t) => 800 * Math.max(0, 1 - Math.abs(t - 0.88) / 0.02);
   assert.ok(loss({ ...path, ground: ridge }).solid < loss(path).solid - 20);
   assert.ok(loss({ ...path, ground: ridge, air: 374 }).solid > loss({ ...path, air: 374 }).solid);
+});
+test("Low antennas lose scatter near the horizon, high ones do not", () => {
+  const lost = (angle, h) => lowAntennaLoss(angle, 500, [h, h], 915e6, 374);
+  assert.ok(lost(0.01, 400) < 0.5);
+  assert.ok(lost(0.01, 10) < 5);
+  assert.ok(lost(0.01, 2) > lost(0.01, 10) + 5);
+  assert.ok(lost(1e-4, 2) > 60);
+});
+test("The signal does not get stronger across the horizon", () => {
+  for (const hz of [20e6, 145e6, 433e6, 915e6, 5.8e9])
+    for (const [a, b] of [
+      [1, 1],
+      [2, 2],
+      [10, 10],
+      [400, 2],
+    ]) {
+      let last = 0;
+      for (let d = 2000; d < 300e3; d *= 1.03) {
+        const total = loss({ d, n: 300, a, b, hz, air: 374 }).solid + 20 * Math.log10(d);
+        assert.ok(total > last - 0.2, [hz, a, b, d].join(" "));
+        last = total;
+      }
+    }
+});
+test("A small bump on a short path does not bring scatter", () => {
+  for (const hz of [145e6, 915e6])
+    for (const d of [4000, 8000, 11000]) {
+      const path = { d, a: 2, b: 2, hz, ground: (t) => (Math.abs(t - 0.5) * d < 10 ? 3 : 0) },
+        found = loss({ ...path, air: 374 });
+      assert.equal(found.scattered, false);
+      near(found.solid, loss(path).solid, 0.1);
+    }
 });

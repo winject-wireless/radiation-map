@@ -91,6 +91,15 @@ test("A single roof or ridge does not get a too strong second estimate", () => {
     assert.equal(ab.itm, null);
   }
 });
+test("Scatter does not make a rejected second estimate valid", () => {
+  // 4 km with a bump of 2 m in the middle: Longley-Rice misses it.
+  const from = { ...a, agl: 2, freq: 145 },
+    to = { ...b, agl: 2, freq: 145, lon: 123.8865 },
+    points = profilePoints(from, to, 5),
+    d = points.at(-1).d,
+    bump = points.map((p) => ({ ...p, h: Math.abs(p.d - d / 2) < 10 ? 2 : 0 }));
+  assert.equal(link(bump, from, to).ab.itm, null);
+});
 test("Antenna heights at a limit of the model do not depend on the ground", () => {
   for (let ground = 0; ground < 10; ground += 0.37)
     for (const agl of [0.5, 1]) {

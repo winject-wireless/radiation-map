@@ -79,15 +79,15 @@ export async function accelerator() {
 }
 // Whether GPU results give the losses of the CPU, for up to 64 rays of a batch. Browsers and
 // drivers differ, so each run checks its own. Rounding may move a point of trees across the
-// limit, so single rays may differ.
-function agrees(result, samples, rays, k, hz, air) {
+// limit, so single rays may differ. Without scatter, which would hide errors behind the horizon.
+function agrees(result, samples, rays, k, hz) {
   const count = rays.length / RAY,
     every = Math.ceil(count / 64);
   let checked = 0,
     off = 0;
   for (let i = 0; i < count; i += every) {
     const ray = rays.subarray(i * RAY, (i + 1) * RAY),
-      path = { d: ray[2], zA: ray[4], zB: ray[5], ae: R * k, air },
+      path = { d: ray[2], zA: ray[4], zB: ray[5], ae: R * k },
       own = obstruction(reduceProfiles(samples, ray), 0, path, hz),
       other = obstruction(result, i, path, hz);
     checked++;
@@ -207,7 +207,7 @@ export async function calculate(config, ground, gpu, onBatch) {
     if (gpu && cells.length) {
       try {
         reduced = await gpu(heights, new Float32Array(packed));
-        trusted ||= agrees(reduced, heights, packed, opts.k, a.freq * 1e6, refractivity(a.lat));
+        trusted ||= agrees(reduced, heights, packed, opts.k, a.freq * 1e6);
         if (!trusted) throw Error("GPU results differ");
       } catch {
         gpu = null;

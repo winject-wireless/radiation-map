@@ -157,9 +157,9 @@ function obstructions({ d, zA, zB, points }, a, b, k) {
 }
 // The loss of the terrain by a second model where ground or roofs block the line of sight:
 // undefined where they do not, null where that model does not apply. See itm.mjs. The loss
-// of trees is not part of it. diffraction: the loss by the first model. Up to the horizon of
-// a smooth Earth, Longley-Rice sees the terrain as roughness and misses a single roof or
-// narrow ridge. It does not count there if it finds less loss than the first model.
+// of trees is not part of it. diffraction: the loss by the first model without scatter. Up to
+// the horizon of a smooth Earth, Longley-Rice sees the terrain as roughness and misses a single
+// roof or narrow ridge. It does not count there if it finds less loss than this diffraction.
 function secondOpinion({ d, zA, zB, points }, hz, k, diffraction) {
   const solid = points.map((p, i) =>
     i && i < points.length - 1 ? p.h + (p.roof ?? Math.max(0, p.obstacle || 0)) : p.h,
@@ -231,8 +231,8 @@ export function link(profile, a, b, { model = "terrain", k = 4 / 3 } = {}) {
   const none = { solid: 0, trees: 0, depth: 0, scattered: false },
     [out, back] = model === "terrain" ? obstructions(g, a, b, k) : [none, none];
   if (model === "terrain") {
-    out.itm = secondOpinion(g, a.freq * 1e6, k, out.solid);
-    back.itm = a.freq === b.freq ? out.itm : secondOpinion(g, b.freq * 1e6, k, back.solid);
+    out.itm = secondOpinion(g, a.freq * 1e6, k, out.bent);
+    back.itm = a.freq === b.freq ? out.itm : secondOpinion(g, b.freq * 1e6, k, back.bent);
   }
   return {
     g,

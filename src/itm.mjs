@@ -206,7 +206,7 @@ function lineOfSightLoss(d, { mhz, he, deltaH, smooth, impedance: [re, im] }, sl
   return w * twoRay + (1 - w) * (slope * d + start);
 }
 
-function h0Function(r, eta) {
+export function h0Function(r, eta) {
   const curve = (j) =>
     10 *
     Math.log10(
