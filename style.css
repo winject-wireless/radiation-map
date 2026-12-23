@@ -274,6 +274,9 @@ progress {
   width: 150px;
   padding: 3px;
 }
+.map-note:empty {
+  display: none;
+}
 .map-note {
   position: absolute;
   bottom: 28px;

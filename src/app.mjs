@@ -1,6 +1,5 @@
 import {
   CoverageMap,
-  BLOCKED,
   coverageShape,
   gridLevels,
   quality,
@@ -1413,7 +1412,7 @@ async function runCoverage() {
       throw Error("Area crosses supported map bounds.");
     if ((u1 - u0) * (v1 - v0) * 4 ** 14 > MAX_TILES)
       throw Error("Area too large. Use a smaller radius or a shorter link.");
-    const { tiles, wide, absent: noGround, sharpLink } = await terrain.area(shape);
+    const { tiles, wide, absent: noGround } = await terrain.area(shape);
     if (id !== job) return;
     const { wanted } = obstacles.area(shape);
     if (wanted.length)
@@ -1444,10 +1443,8 @@ async function runCoverage() {
     for (const [name, places] of Object.entries({ ...layers.absent, elevation: noGround }))
       for (const place of places) absent.add(name + "/" + place);
     const passes = target.plan(shape, retry),
-      total = passes.reduce((sum, p) => sum + p.cells.length / 2, 0),
-      counts = new Map();
+      total = passes.reduce((sum, p) => sum + p.cells.length / 2, 0);
     let finished = 0,
-      unavailable = 0,
       engine = "",
       left = passes.map((p) => p.cells.length / 2),
       drawnAt = performance.now();
@@ -1455,26 +1452,7 @@ async function runCoverage() {
       target.finished = run;
       renderCoverage();
       stopJob();
-      $("mapNote").textContent =
-        (total
-          ? engine +
-            " · " +
-            [...counts]
-              .reverse()
-              .map(([scale, n]) => "QL" + quality(scale) + " " + n.toLocaleString())
-              .join(" · ") +
-            " new cells · " +
-            unavailable.toLocaleString() +
-            " unavailable"
-          : "Coverage is already at this quality") +
-        (wide
-          ? " · " + Math.round(elevationPixel(a, wide.z)) +
-            " m elevation " +
-            (sharpLink ? "away from the link" : "also on part of the link")
-          : "") +
-        (failed.length
-          ? " · ⚠ " + failed.join(" and ") + " missing in part of this area"
-          : "");
+      $("mapNote").textContent = "";
     };
     if (!total && !target.extent)
       throw Error("No grid point in this area. Use a finer grid or a larger radius.");
@@ -1517,8 +1495,6 @@ async function runCoverage() {
           renderCoverage();
           drawnAt = performance.now();
         }
-        for (const state of result.state) if (state >= BLOCKED) unavailable++;
-        counts.set(scale, (counts.get(scale) ?? 0) + size);
         finished += size;
         engine = used;
         $("progress").value = finished / total;
