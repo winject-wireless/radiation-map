@@ -1,4 +1,4 @@
-import { BeamLayer, signalRange } from "./beams.mjs?v=ground";
+import { BeamLayer, signalRange, stem } from "./beams.mjs?v=stem";
 import * as views from "./profile-view.mjs?v=profile";
 import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
@@ -557,10 +557,12 @@ beamLayer.onFrame = (lift) =>
   stations.forEach((s, i) => {
     if (!markers[i]) return;
     const [x, y] = lift(s, aboveGround(s)),
-      old = markers[i].getOffset();
-    if (Math.hypot(x - old.x, y - old.y) < 0.05) return;
-    markers[i].setOffset([x, y]);
-    markers[i].getElement().style.setProperty("--rise", Math.max(0, -y).toFixed(1) + "px");
+      old = markers[i].getOffset(),
+      { length, turn } = stem([x, y], map.getPitch()),
+      { style } = markers[i].getElement();
+    style.setProperty("--stem", length.toFixed(1) + "px");
+    style.setProperty("--turn", turn.toFixed(1) + "deg");
+    if (Math.hypot(x - old.x, y - old.y) >= 0.05) markers[i].setOffset([x, y]);
   });
 const peakOf = (s) => (followed(stations.indexOf(s)) >= 0 && aims.get(s)) || s;
 function updateBeams() {

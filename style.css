@@ -835,14 +835,17 @@ summary::-webkit-details-marker {
   border-radius: 50%;
   transform: scaleY(var(--upright, 1));
 }
-/* From a point at the height of its antenna down to the ground, in the flattened disc. */
+/* From a point at the height of its antenna to its place on the ground, which is sideways in a
+   view from above. It starts at the edge of the disc. */
 .marker::after {
   content: "";
   position: absolute;
-  top: 100%;
+  top: 50%;
   left: calc(50% - 1px);
   width: 2px;
-  height: max(0px, var(--rise, 0px) * var(--upright, 1) - 16px);
+  height: max(0px, var(--stem, 0px) - 16px);
+  transform: rotate(var(--turn, 0deg)) translateY(16px);
+  transform-origin: top;
   background: white;
   box-shadow: 0 0 3px #000a;
   pointer-events: none;

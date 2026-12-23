@@ -2,7 +2,7 @@
 // model as the links (patternLoss in rf.mjs). The surface is where the signal falls to a chosen
 // level in free space: the distance there is in proportion to the field strength, so the size
 // depends on the EIRP and the frequency and the shape only on the antenna.
-import { C, R, patternLoss, rad } from "./rf.mjs?v=beams";
+import { C, R, deg, patternLoss, rad } from "./rf.mjs?v=beams";
 import { mercator } from "./terrain.mjs?v=beams";
 
 const FLOOR = Math.sqrt(30 / 12) * 1.02, // beamwidths from the axis to the 30 dB limit
@@ -136,6 +136,25 @@ export function toScreen(m, [x, y, z], width, height) {
   return w > 0 ? [((a / w + 1) / 2) * width, ((1 - b / w) / 2) * height] : null;
 }
 
+// The way on the screen, [right, down], from the point `low` on the ground to `high` above it.
+// It is mostly sideways where the view is from above. A point near the height of the camera or
+// above it would be anywhere, so the way ends at 4/5 of the camera's height.
+export function rise(m, low, high, width, height) {
+  const depth = ([x, y, z]) => m[3] * x + m[7] * y + m[11] * z + m[15],
+    [near, far] = [depth(high), depth(low)];
+  if (!(far > 0)) return [0, 0];
+  const share = near < far / 5 ? (0.8 * far) / (far - near) : 1,
+    end = low.map((x, i) => x + (high[i] - x) * share),
+    [from, to] = [low, end].map((p) => toScreen(m, p, width, height));
+  return [to[0] - from[0], to[1] - from[1]];
+}
+// Line from a raised point back to the ground: { length, turn } in pixels and degrees clockwise
+// from straight down, inside a disc that lies on the map and is flattened by the pitch.
+export function stem([x, y], pitch) {
+  const down = -y / Math.cos(rad(pitch));
+  return { length: Math.hypot(x, down), turn: deg(Math.atan2(x, down)) };
+}
+
 // MapLibre custom layer. update() takes [{ lat, lon, beamH, beamV, peak, size, height }] with
 // the distance to the surface at the peak and the antenna height above ground in metres.
 // onFrame(lift) runs for each picture: lift({ lat, lon }, height) is the way in pixels, [right,
@@ -227,12 +246,9 @@ export class BeamLayer {
           metre = 1 / (2 * Math.PI * R * Math.cos(rad(lat)));
         return { metre, at: [u, v, ((map.queryTerrainElevation([lon, lat]) ?? 0) + height) * metre] };
       };
-    this.onFrame?.((point, height) => {
-      const [low, high] = [0, height].map((h) =>
-        toScreen(matrix, place(point, h).at, clientWidth, clientHeight),
-      );
-      return low && high ? [high[0] - low[0], high[1] - low[1]] : [0, 0];
-    });
+    this.onFrame?.((point, height) =>
+      rise(matrix, place(point, 0).at, place(point, height).at, clientWidth, clientHeight),
+    );
     if (!this.#program) return;
     gl.useProgram(this.#program);
     gl.uniform1f(
