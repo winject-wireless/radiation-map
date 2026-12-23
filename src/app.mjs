@@ -42,7 +42,6 @@ import {
 import {
   Terrain,
   TILE_ENDPOINT,
-  elevationPixel,
   mercator,
   terrainSampler,
 } from "./terrain.mjs?v=canopy-server";

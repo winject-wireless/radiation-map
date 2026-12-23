@@ -1269,3 +1269,10 @@ footer,
 .surface-panel label.check {
   font-size: var(--fs);
 }
+@media (max-width: 660px) {
+  .map-tools label.tool,
+  #surfaceTools summary {
+    width: 36px;
+    height: 36px;
+  }
+}
