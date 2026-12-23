@@ -1146,7 +1146,6 @@ function palette(value, min, max, invert = false) {
     u = p - i;
   return colors[i].map((v, j) => Math.round(v + (colors[i + 1][j] - v) * u));
 }
-const MAX_CELLS = 6e6; // per run, about 100 MB of results
 // Zoom 14 tiles around the area. Listing more blocks the page for seconds, and a run loads
 // only the 128 closest ones anyway.
 const MAX_TILES = 1e6;
@@ -1375,8 +1374,6 @@ async function runCoverage() {
       throw Error("Area crosses supported map bounds.");
     if ((u1 - u0) * (v1 - v0) * 4 ** 14 > MAX_TILES)
       throw Error("Area too large. Use a smaller radius or a shorter link.");
-    if (shape.cells(+$("gridMin").value) > MAX_CELLS)
-      throw Error("Too many cells. Use a larger finest grid or a smaller radius.");
     const { tiles, wide, absent: noGround, sharpLink } = await terrain.area(shape);
     if (id !== job) return;
     const { wanted } = obstacles.area(shape);
