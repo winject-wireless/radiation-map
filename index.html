@@ -19,7 +19,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=icons" />
+    <link rel="stylesheet" href="./style.css?v=marquee" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -28,7 +28,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=icons"></script>
+    <script type="module" src="./src/app.mjs?v=marquee"></script>
   </head>
   <body>
     <header>
@@ -293,7 +293,8 @@
         </div>
       </form>
     </dialog>
-    <footer>
+    <footer id="footer">
+      <div class="footer-track" id="footerTrack">
       <span id="systemStatus" role="status">Initializing</span
       ><span id="zoomStatus">Zoom —</span
       ><span id="computeStatus"></span
@@ -313,6 +314,7 @@
           >Meta / WRI CHMv2</a
         ></span
       >
+      </div>
     </footer>
   </body>
 </html>

@@ -1,3 +1,4 @@
+import { initMarquee } from "./marquee.mjs?v=marquee";
 import { setText } from "./icons.mjs?v=icons";
 import {
   CoverageMap,
@@ -1874,3 +1875,4 @@ $("fitTrees").onclick = () => {
   if (obstacles.canopy && map)
     map.fitBounds(canopyBounds(obstacles.canopy), { padding: 40, maxZoom: 19 });
 };
+initMarquee($("footer"), $("footerTrack"));
