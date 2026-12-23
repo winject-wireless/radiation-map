@@ -1,9 +1,9 @@
-import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=longley-rice";
+import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=wide-terrain";
 import {
   CANOPY_SIZE,
   CANOPY_Z,
   importedHeight,
-} from "./obstacles.mjs?v=longley-rice";
+} from "./obstacles.mjs?v=wide-terrain";
 
 export const ramps = {
   elevation: [

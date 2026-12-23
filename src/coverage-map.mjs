@@ -1,10 +1,11 @@
-import { R } from "./rf.mjs?v=longley-rice";
-import { mercator, unproject } from "./terrain.mjs?v=longley-rice";
+import { R, interpolate } from "./rf.mjs?v=wide-terrain";
+import { mercator, unproject } from "./terrain.mjs?v=wide-terrain";
 
 const CIRCLE = 1.2, // outer circle radius relative to the inner semi-major axis
   CHUNK = 64,
   EARTH = 2 * Math.PI * R;
-// Cell states. INCOMPLETE has a value, but its path crossed missing obstacle tiles.
+// Cell states. INCOMPLETE has a value, but its path crossed missing obstacle tiles or
+// coarser elevation.
 export const VALID = 1,
   INCOMPLETE = 2,
   BLOCKED = 3, // candidate antenna below terrain, or less than 1 m from the origin
@@ -101,8 +102,20 @@ export function coverageShape(origin, candidate, radius, scales) {
     (1.2 * (2 * zones[last].a) ** 2 * Math.abs(Math.sinh(Math.PI * (1 - 2 * vc)))) /
       (8 * R * metres) +
     1 / metres;
+  // "x/y" of the map tiles on the link, both ends first, then from the origin on.
+  const link = (z) => {
+    const n = 2 ** z,
+      steps = Math.ceil(64 * n * Math.hypot(q.u - p.u, q.v - p.v)) + 1,
+      found = new Set();
+    for (const i of [0, steps, ...Array(steps).keys()]) {
+      const { u, v } = mercator(interpolate(origin, candidate, i / steps));
+      found.add(Math.floor(u * n) + "/" + Math.floor(v * n));
+    }
+    return [...found];
+  };
   return {
     zones,
+    link,
     box,
     row,
     outer: box(last),
@@ -114,19 +127,26 @@ export function coverageShape(origin, candidate, radius, scales) {
         return sum + (Math.PI * (a * b - finer)) / (grid * scale) ** 2;
       }, 0),
     inside: (level, u, v) => reach(level, u, v) <= 1,
-    // Map tiles touching the outer zone, those closest to the inner ellipse first, so a
-    // tile limit costs the outer area before the link itself.
+    // Map tiles touching the outer zone: the link, then those closest to the inner ellipse.
+    // A tile limit costs the outer area first.
     tiles(z) {
       const n = 2 ** z,
         { u0, u1, v0, v1 } = box(last),
-        found = [];
+        found = [],
+        first = new Map(link(z).map((key, i) => [key, i]));
       for (let x = Math.floor(u0 * n); x <= Math.floor(u1 * n); x++)
         for (let y = Math.floor((v0 - bend) * n); y <= Math.floor((v1 + bend) * n); y++) {
           const tile = [x / n, (x + 1) / n, y / n - bend, (y + 1) / n + bend];
           if (nearest(last, ...tile) <= 1)
-            found.push({ near: nearest(0, ...tile), tile: [x, y] });
+            found.push({
+              order: first.get(x + "/" + y) ?? Infinity,
+              near: nearest(0, ...tile),
+              tile: [x, y],
+            });
         }
-      return found.sort((s, t) => s.near - t.near).map((f) => f.tile);
+      return found
+        .sort((s, t) => (s.order === t.order ? s.near - t.near : s.order - t.order))
+        .map((f) => f.tile);
     },
   };
 }
@@ -141,7 +161,8 @@ export class CoverageMap {
     this.v = v;
     this.cell = (grid * Math.cosh(Math.PI * (1 - 2 * v))) / EARTH;
     this.levels = new Map(); // cell size in grid multiples -> chunks
-    this.absent = new Set(); // obstacle tiles missing in earlier runs
+    this.absent = new Set(); // obstacle and elevation tiles missing in earlier runs
+    this.finished = ""; // what the last completed run was made from, set by the caller
     this.extent = null; // [west, north, east, south] in finest cells
   }
   chunk(scale, x, y, create) {
@@ -158,6 +179,7 @@ export class CoverageMap {
         outgoing: new Float32Array(size),
         incoming: new Float32Array(size),
         loss: new Float32Array(size),
+        rough: new Float32Array(size),
       };
       chunks.set(key, chunk);
     }
@@ -184,7 +206,7 @@ export class CoverageMap {
   }
   // Cells of the shape whose quality can improve, the lowest level first. Cells that a
   // finer level of the same shape will cover completely are left out.
-  // retry also repeats cells that were calculated without all obstacle tiles.
+  // retry also repeats INCOMPLETE cells.
   plan(shape, retry = false) {
     const passes = [],
       last = shape.zones.length - 1,
@@ -237,7 +259,7 @@ export class CoverageMap {
     }
     return passes;
   }
-  merge({ scale, cells }, start, { state, outgoing, incoming, loss }) {
+  merge({ scale, cells }, start, { state, outgoing, incoming, loss, rough }) {
     this.extent ??= [Infinity, Infinity, -Infinity, -Infinity];
     const e = this.extent;
     for (let i = 0; i < state.length; i++) {
@@ -247,7 +269,15 @@ export class CoverageMap {
         k = (y - chunk.y) * CHUNK + x - chunk.x;
       // Missing terrain never replaces an earlier result.
       if (state[i] === MISSING && chunk.state[k]) continue;
+      // Another candidate can leave more of the same path without its tiles.
+      if (
+        state[i] === INCOMPLETE &&
+        chunk.state[k] === INCOMPLETE &&
+        rough[i] > chunk.rough[k]
+      )
+        continue;
       chunk.state[k] = state[i];
+      chunk.rough[k] = rough[i];
       chunk.outgoing[k] = outgoing[i];
       chunk.incoming[k] = incoming[i];
       chunk.loss[k] = loss[i];

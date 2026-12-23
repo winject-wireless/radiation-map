@@ -17,7 +17,7 @@ const origin = { lat: 9.65, lon: 123.85 },
   north = { lat: 9.69, lon: 123.86 };
 const scales = [1, 2, 4];
 // Completes every planned cell and returns the number of cells per cell size.
-function fill(map, shape, state = VALID, value = 1, retry = false) {
+function fill(map, shape, state = VALID, value = 1, retry = false, rough = 0) {
   const counts = {};
   for (const pass of map.plan(shape, retry)) {
     const n = pass.cells.length / 2,
@@ -27,6 +27,7 @@ function fill(map, shape, state = VALID, value = 1, retry = false) {
       outgoing: values,
       incoming: values,
       loss: values,
+      rough: new Float32Array(n).fill(rough),
     });
     counts[pass.scale] = n;
   }
@@ -258,6 +259,7 @@ test("Finer cells are drawn over coarser ones", () => {
       outgoing: values,
       incoming: values,
       loss: values,
+      rough: values,
     });
   };
   put(1, [1, 0, 0, 1, 1, 1], [VALID, BLOCKED, MISSING]);
@@ -271,4 +273,22 @@ test("Finer cells are drawn over coarser ones", () => {
   assert.ok(Math.abs(distance(span, end) - 360) < 0.5);
   const small = map.render((c, k, scale) => scale, 2);
   assert.deepEqual([small.width, small.height], [2, 1]);
+});
+test("A repeated cell keeps the result with more of its path known", () => {
+  const map = new CoverageMap(origin, 90),
+    shape = coverageShape(origin, east, 1000, [1]),
+    value = () => {
+      const { u, v } = mercator({ lat: 9.651, lon: 123.87 }),
+        x = Math.floor((u - map.u) / map.cell),
+        y = Math.floor((v - map.v) / map.cell),
+        chunk = map.chunk(1, x, y);
+      return chunk.loss[(y - chunk.y) * 64 + x - chunk.x];
+    };
+  fill(map, shape, INCOMPLETE, 7, false, 10);
+  fill(map, shape, INCOMPLETE, 8, true, 40);
+  assert.equal(value(), 7);
+  fill(map, shape, INCOMPLETE, 9, true, 5);
+  assert.equal(value(), 9);
+  fill(map, shape, VALID, 10, true);
+  assert.equal(value(), 10);
 });

@@ -4,7 +4,7 @@ import {
   link,
   interpolate,
   R,
-} from "./rf.mjs?v=longley-rice";
+} from "./rf.mjs?v=wide-terrain";
 import {
   RAY,
   RESULT,
@@ -12,10 +12,10 @@ import {
   obstruction,
   reduceProfiles,
   treeReach,
-} from "./diffraction.mjs?v=longley-rice";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=longley-rice";
-import { mercator, unproject } from "./terrain.mjs?v=longley-rice";
-import { obstructionSampler } from "./obstacles.mjs?v=longley-rice";
+} from "./diffraction.mjs?v=wide-terrain";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=wide-terrain";
+import { mercator, unproject } from "./terrain.mjs?v=wide-terrain";
+import { obstructionSampler } from "./obstacles.mjs?v=wide-terrain";
 
 // Reduces terrain profiles on the GPU like reduceProfiles(). Frequencies and EIRP budgets stay
 // in the shared CPU model. null without WebGPU.
@@ -99,18 +99,29 @@ const BATCH = 4096,
   MAX_SAMPLES = 2 ** 22;
 // Calculates both directions from origin a to candidate radio b at each position.
 // positions holds Web Mercator u, v pairs. ground(u, v) returns elevation there, NaN when
-// missing. onBatch(start, { state, outgoing, incoming, loss }, engine) receives consecutive
-// results. States are defined in coverage-map.mjs.
+// missing, and sets ground.missed to the relative pixel width where it is coarser than usual.
+// onBatch(start, { state, outgoing, incoming, loss, rough }, engine) receives consecutive
+// results. States are defined in coverage-map.mjs. rough grows with the part of a path that has
+// coarser elevation or no obstacle tile, to compare results of the same cell.
 export async function calculate(config, ground, gpu, onBatch) {
   const { a, b, positions, step, opts, layers } = config;
   const start0 = mercator(a);
+  ground.missed = 0;
   const h0 = ground(start0.u, start0.v);
-  if (!Number.isFinite(h0)) throw Error("Elevation unavailable at origin");
+  // Every cell depends on this height, so coarser elevation is not enough.
+  if (!Number.isFinite(h0) || ground.missed) throw Error("Elevation unavailable at origin");
   if (altitude(a, h0) < h0) throw Error("Origin below terrain");
   const obstacle = layers ? obstructionSampler(layers) : null;
   // Missing tiles at the ends count too: the ground there depends on them.
   obstacle?.(start0.u, start0.v);
   const originMissed = !!obstacle?.missed;
+  let rough = 0;
+  const note = () => {
+    if (ground.missed) rough += ground.missed;
+    if (obstacle?.missed) rough++;
+    ground.missed = 0;
+    if (obstacle) obstacle.missed = false;
+  };
   const total = positions.length / 2,
     reach = [a, b].map((s) => treeReach(s.freq * 1e6));
   const samples = new Float32Array(2 * MAX_SAMPLES);
@@ -136,15 +147,18 @@ export async function calculate(config, ground, gpu, onBatch) {
         blocked.push(i - first); // on the origin itself, there is no link to calculate
         continue;
       }
+      rough = originMissed ? 1 : 0;
+      ground.missed = 0;
       const h = ground(u1, v1);
       if (!Number.isFinite(h)) continue;
       if (obstacle) {
-        obstacle.missed = originMissed;
+        obstacle.missed = false;
         obstacle(u1, v1);
       }
+      note();
       if (altitude(p, h) < h) {
-        // Trees that are not loaded yet may lower this ground. Such a cell stays open.
-        if (!obstacle?.missed) blocked.push(i - first);
+        // Trees or sharper elevation not loaded yet may lower this ground. Such a cell stays open.
+        if (!rough) blocked.push(i - first);
         continue;
       }
       const start = count;
@@ -158,6 +172,7 @@ export async function calculate(config, ground, gpu, onBatch) {
         const z = ground(u, v),
           top = obstacle ? Math.abs(obstacle(u, v)) : 0;
         if (!Number.isFinite(z + top)) break;
+        note();
         samples[2 * count] = z + (obstacle ? obstacle.roof : 0);
         samples[2 * count + 1] = z + top;
         count++;
@@ -181,7 +196,7 @@ export async function calculate(config, ground, gpu, onBatch) {
         ],
         cells.length * RAY,
       );
-      cells.push({ i: i - first, p, h, d, missed: !!obstacle?.missed });
+      cells.push({ i: i - first, p, h, d, rough });
     }
     const packed = rays.subarray(0, cells.length * RAY),
       heights = samples.subarray(0, 2 * count);
@@ -201,9 +216,10 @@ export async function calculate(config, ground, gpu, onBatch) {
       state = new Uint8Array(size).fill(MISSING),
       outgoing = new Float32Array(size).fill(NaN),
       incoming = new Float32Array(size).fill(NaN),
-      loss = new Float32Array(size).fill(NaN);
+      loss = new Float32Array(size).fill(NaN),
+      roughness = new Float32Array(size);
     for (const i of blocked) state[i] = BLOCKED;
-    cells.forEach(({ i, p, h, d, missed }, j) => {
+    cells.forEach(({ i, p, h, d, rough }, j) => {
       const { ab, ba } = link(
         [
           { h: h0, d: 0 },
@@ -221,14 +237,15 @@ export async function calculate(config, ground, gpu, onBatch) {
         },
         da = extra(ab.frequency, false),
         db = extra(ba.frequency, true);
-      state[i] = missed ? INCOMPLETE : VALID;
+      state[i] = rough ? INCOMPLETE : VALID;
+      roughness[i] = rough;
       outgoing[i] = ab.rx - da;
       incoming[i] = ba.rx - db;
       loss[i] = ab.loss + da;
     });
     onBatch(
       first,
-      { state, outgoing, incoming, loss },
+      { state, outgoing, incoming, loss, rough: roughness },
       gpu ? "WebGPU + CPU" : "CPU",
     );
   }

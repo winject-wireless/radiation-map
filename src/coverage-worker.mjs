@@ -1,14 +1,14 @@
-import { terrainSampler } from "./terrain.mjs?v=longley-rice";
-import { calculate, accelerator } from "./coverage.mjs?v=longley-rice";
+import { terrainSampler } from "./terrain.mjs?v=wide-terrain";
+import { calculate, accelerator } from "./coverage.mjs?v=wide-terrain";
 // data.passes lists the positions of each quality level, coarse first.
 self.onmessage = async ({ data }) => {
   try {
-    const { passes, tiles, ...config } = data;
+    const { passes, tiles, wide, ...config } = data;
     const gpu =
       config.opts.model === "terrain"
         ? await accelerator().catch(() => null)
         : null;
-    const ground = terrainSampler(tiles);
+    const ground = terrainSampler(tiles, wide);
     for (let pass = 0; pass < passes.length; pass++)
       await calculate(
         { ...config, positions: passes[pass] },
