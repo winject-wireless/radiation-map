@@ -362,7 +362,8 @@ function appendStation(i) {
   d.className = "station";
   d.innerHTML =
     `<div class="location"><span class="point ${name}">${name}</span><label>Location <output id="reading${i}"></output><input autocomplete="off" readonly id="loc${i}" aria-label="Point ${name} coordinates"></label>
-  <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button></div>
+  <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button>
+  <button class="pin" id="duplicate${i}" title="Add a station with the settings of ${name}" aria-label="Duplicate ${name}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9"/></svg></button>${i > 1 ? `<button class="pin danger" id="remove${i}" title="Remove ${name}" aria-label="Remove ${name}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L18 7M9 7V4.5h6V7"/></svg></button>` : ""}</div>
   <details><summary>Radio settings · ${name}</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(heightFields)}</div>
   <fieldset><legend>Antenna</legend><div class="fieldrow"><label title="Isotropic: the full gain in every direction. Directional: a beam with a width and a direction.">Type<select autocomplete="off" data-radio="${i}" data-key="antenna"><option value="isotropic">Isotropic</option><option value="directional">Directional</option></select></label>${inputs(gainFields)}</div>
   <div class="directional"><div class="fieldrow">${inputs(beamFields)}</div>
@@ -370,7 +371,7 @@ function appendStation(i) {
   <div class="fieldrow">${inputs(aimFields)}</div></div></fieldset>
   <fieldset><legend>TX <output id="eirp${i}" title="Peak EIRP: TX power plus antenna gain"></output></legend><div class="fieldrow">${inputs(txFields)}</div></fieldset>
   <fieldset><legend>RX <output id="receiveGain${i}" title="Antenna gain plus LNA gain"></output></legend><div class="fieldrow">${inputs(rxFields)}</div></fieldset>
-  <div class="buttons"><button id="duplicate${i}" title="Add a station with the settings of ${name}">Duplicate ${name}</button>${i > 1 ? `<button id="remove${i}">Remove ${name}</button>` : ""}</div></div></details>`;
+</div></details>`;
   $("stations").append(d);
   $("pin" + i).onclick = () => (pin === i ? cancelPin() : arm(i));
   $("duplicate" + i).onclick = () => addStation(stations[i]);

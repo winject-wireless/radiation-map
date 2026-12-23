@@ -623,6 +623,9 @@ button:hover {
   height: 36px;
   color: var(--blue);
 }
+.pin.danger {
+  color: #ff8f8f;
+}
 .pin[aria-pressed="true"] {
   background: var(--blue);
   color: #071624;
@@ -759,7 +762,6 @@ button:hover {
 .surface-panel {font-size: var(--fs-s);max-height:min(290px,39dvh);overflow:auto}
 #treeProgress:empty {display:none}
 #treeProgress {color:#ffcf83}
-.station .buttons button {padding:5px 10px;font-size: var(--fs)}
 .fieldrow:has(#gridMin) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .angles {display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:7px;font-size: var(--fs-s);color:var(--muted)}
 .angles > span {display:flex;align-items:center;gap:4px}
@@ -872,10 +874,6 @@ section > label {
   margin-top: 6px;
 }
 .station-body legend {
-  font-size: var(--fs-s);
-}
-.station .buttons button {
-  padding: 3px 8px;
   font-size: var(--fs-s);
 }
 .angles {
@@ -1101,7 +1099,6 @@ footer {
 button,
 input,
 select,
-.station .buttons button,
 .surface-actions button,
 .surface-panel,
 .obstacles,
