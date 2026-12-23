@@ -23,6 +23,7 @@ import {
   groundTiles,
   obstructionSampler,
 } from "./obstacles.mjs?v=canopy-server";
+import { Completion } from "./completion.mjs?v=completion";
 const obstacles = new Obstacles();
 import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=canopy-server";
 import {
@@ -168,26 +169,27 @@ async function groundAlong(points) {
     found = obstacles.path(points);
   return { ...found, ground: terrainSampler(groundTiles(tiles, found.layers)) };
 }
-// Antenna altitude in metres, NaN without elevation data. wait loads missing tiles first.
-// Otherwise they are requested, then every link is calculated again.
-async function antennaAltitude(station, wait) {
+// Antenna altitude in metres, NaN without elevation data. Missing tiles are added to the
+// list missing. Without a list they are loaded first.
+async function antennaAltitude(station, missing) {
   if (station.reference === "AMSL") return station.agl;
-  if (wait) await obstacles.load(obstacles.path([station]).wanted);
+  if (!missing) await obstacles.load(obstacles.path([station]).wanted);
   const { ground, wanted } = await groundAlong([station]);
-  requestTiles(wanted);
+  missing?.push(...wanted);
   const { u, v } = mercator(station);
   return altitude(station, ground(u, v));
 }
 // Station i for a link or a coverage run. An origin that follows a station is aimed at the
 // place of that station, in coverage too, so the grid shows the beam in that direction.
-async function radio(i, wait = false) {
+// missing is as in antennaAltitude().
+async function radio(i, missing) {
   const target = followed(i),
     both = stations[i].followAxes === "both",
     s = { ...stations[i], freq: frequency(), track: null };
   // Without a beam the direction has no effect, so the elevation there is not needed.
   if (target < 0 || !hasBeam(s)) return s;
   const at = { ...stations[target] },
-    z = both ? await antennaAltitude(at, wait) : 0;
+    z = both ? await antennaAltitude(at, missing) : 0;
   if (!Number.isFinite(z)) throw Error("Elevation unavailable at " + at.name);
   s.track = { both, at: { lat: at.lat, lon: at.lon, z } };
   return s;
@@ -196,29 +198,43 @@ async function radio(i, wait = false) {
 // angles back afterwards.
 async function updateAim() {
   const id = readingRevision,
+    current = () => id === readingRevision,
     { k } = options();
   for (let i = 0; i < stations.length; i++) {
-    const s = stations[i],
-      target = followed(i);
-    let angles = s;
-    if (target >= 0) {
+    const target = followed(i);
+    if (target < 0) {
+      showAim(i, stations[i], false);
+      continue;
+    }
+    const find = async () => {
       const at = { ...stations[target] },
-        own = { ...s, track: { both: s.followAxes === "both", at } },
-        [z, zAt] = await Promise.all([own, at].map((s) => antennaAltitude(s, false)));
-      if (id !== readingRevision) return;
+        own = { ...stations[i], track: { both: stations[i].followAxes === "both", at } },
+        wanted = [],
+        [z, zAt] = await Promise.all([own, at].map((s) => antennaAltitude(s, wanted)));
       at.z = zAt;
-      angles = aim(own, z, k);
-    }
-    for (const [key, digits, follows] of [
-      ["azimuth", 1, target >= 0],
-      ["tilt", 2, target >= 0 && s.followAxes === "both"],
-    ]) {
-      const el = document.querySelector(`[data-radio="${i}"][data-key="${key}"]`);
-      if (follows)
-        el.value = Number.isFinite(angles[key]) ? +angles[key].toFixed(digits) % 360 : "";
-      else if (el.disabled) el.value = s[key];
-      el.disabled = follows;
-    }
+      return { angles: aim(own, z, k), wanted };
+    };
+    const { angles, wanted } = await find();
+    if (!current()) return;
+    showAim(i, angles, true);
+    if (wanted.length)
+      completion.run(find, wanted, current).then(
+        (found) => found && showAim(i, found.angles, true),
+        () => {}, // keeps the first angles
+      );
+  }
+}
+function showAim(i, angles, following) {
+  const s = stations[i];
+  for (const [key, digits, follows] of [
+    ["azimuth", 1, following],
+    ["tilt", 2, following && s.followAxes === "both"],
+  ]) {
+    const el = document.querySelector(`[data-radio="${i}"][data-key="${key}"]`);
+    if (follows)
+      el.value = Number.isFinite(angles[key]) ? +angles[key].toFixed(digits) % 360 : "";
+    else if (el.disabled) el.value = s[key];
+    el.disabled = follows;
   }
 }
 // Beam and direction show for a directional antenna only. The card of the origin has the
@@ -240,13 +256,13 @@ function updateAntennaControls() {
   });
 }
 // Exact link with each station's own height, power and beam. result is null when
-// unavailable. Obstacles use the tiles loaded so far: missing ones are requested,
-// then every link is calculated again.
+// unavailable. Obstacles use the tiles loaded so far, wanted lists the missing ones.
 async function pointLink(i, j) {
   const opts = options(),
-    [a, b] = await Promise.all([radio(i), radio(j)]),
+    missing = [],
+    [a, b] = await Promise.all([radio(i, missing), radio(j, missing)]),
     d = distance(a, b);
-  if (d < 1) return { result: null };
+  if (d < 1) return { result: null, wanted: [], failed: [] };
   const p = profilePoints(a, b, step());
   const { ground, layers, wanted, failed } = await groundAlong(p);
   const obstacle = obstructionSampler(layers);
@@ -256,50 +272,70 @@ async function pointLink(i, j) {
     x.obstacle = obstacle(u, v);
     x.roof = obstacle.roof;
   }
-  requestTiles(wanted);
-  return { result: link(p, a, b, opts), loading: wanted.length > 0, failed };
+  return { result: link(p, a, b, opts), wanted: [...missing, ...wanted], failed };
 }
-let queued = new Map(),
-  queueTimer;
-// Wait for a pause, so dragging does not request tiles along the way.
-function requestTiles(wanted) {
-  if (!wanted.length) return;
-  for (const tile of wanted) queued.set(tile.key, tile);
-  $("obstacleStatus").textContent = "Loading buildings and canopy…";
-  clearTimeout(queueTimer);
-  queueTimer = setTimeout(async () => {
-    const batch = [...queued.values()];
-    queued = new Map();
-    await obstacles.load(batch);
-    schedule(false);
-  }, 300);
+const completion = new Completion((wanted) => obstacles.load(wanted), {
+  onChange: showObstacleStatus,
+});
+let linkFailed = []; // layers with missing tiles on the selected link
+function showObstacleStatus() {
+  $("obstacleStatus").textContent = completion.busy
+    ? "Loading buildings and canopy…"
+    : linkFailed.length
+      ? "⚠ Some " + linkFailed.join(" and ") + " data is unavailable."
+      : "Loads automatically around links and coverage.";
+}
+// Calculates a link with the tiles loaded so far, and again once the missing ones are here.
+// show(found, loading) runs for each result while current() is true.
+async function showLink(i, j, current, show) {
+  const calculate = () => pointLink(i, j),
+    first = await calculate();
+  if (!current()) return;
+  const loading = first.wanted.length > 0;
+  show(first, loading);
+  if (!loading) return;
+  // Not awaited, so other links show their first result meanwhile.
+  return {
+    done: completion.run(calculate, first.wanted, current).then((found) => {
+      if (!found) return;
+      if (found.wanted.length && !found.failed.length) found.failed = ["obstacle"];
+      show(found, false);
+    }),
+  };
 }
 // RSSI at every station, straight from the origin. Independent of the coverage grid
 // and its candidate settings.
 let readingRevision = 0;
 async function updateReadings() {
   const id = ++readingRevision,
+    current = () => id === readingRevision,
     origin = +$("origin").value;
-  updateAim();
+  updateAim().catch(() => {}); // without elevation the readings show no data
   for (let i = 0; i < stations.length; i++) {
-    let reading = "origin";
-    if (i !== origin) {
-      const { result, loading, failed } = await pointLink(origin, i).catch(
-        () => ({ result: null }),
-      );
-      if (id !== readingRevision) return;
-      reading =
-        "← " +
-        pointName(origin) +
-        " " +
-        (result
-          ? estimates(result.ab, "rx") + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
-          : "no data");
+    if (i === origin) {
+      showReading(i, "origin");
+      continue;
     }
-    $("reading" + i).textContent = reading;
-    const badge = markers[i]?.getElement().querySelector("small");
-    if (badge) badge.textContent = reading;
+    const show = ({ result, failed }, loading) =>
+      showReading(
+        i,
+        "← " +
+          pointName(origin) +
+          " " +
+          (result
+            ? estimates(result.ab, "rx") + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
+            : "no data"),
+      );
+    const noData = () => current() && show({ result: null });
+    const rest = await showLink(origin, i, current, show).catch(noData);
+    if (!current()) return;
+    rest?.done.catch(noData);
   }
+}
+function showReading(i, text) {
+  $("reading" + i).textContent = text;
+  const badge = markers[i]?.getElement().querySelector("small");
+  if (badge) badge.textContent = text;
 }
 function appendStation(i) {
   for (const id of ["origin", "candidate", "from", "to"]) {
@@ -533,32 +569,35 @@ async function recompute() {
     return;
   }
   try {
-    const { result, loading, failed } = await pointLink(...pair());
-    if (id !== revision) return;
-    if (!result) {
-      resetResult("Missing elevation or station below terrain");
-      return;
-    }
-    lastResult = result;
-    renderResult(result);
-    updateLine();
-    if (loading) $("linkStatus").textContent = "Loading buildings and canopy…";
-    else {
-      if (failed.length)
-        $("linkStatus").textContent =
-          "⚠ Missing " + failed.join(" and ") + " on part of the path";
-      $("obstacleStatus").textContent = failed.length
-        ? "⚠ Some " + failed.join(" and ") + " data is unavailable."
-        : "Loads automatically around links and coverage.";
-    }
-    $("systemStatus").textContent =
-      "Terrain z12 · " + result.g.points.length + " samples · link CPU";
+    const rest = await showLink(...pair(), () => id === revision, showSelectedLink);
+    await rest?.done;
   } catch (e) {
     if (id === revision) resetResult(e.message || "Terrain unavailable");
   }
 }
+function showSelectedLink({ result, failed }, loading) {
+  if (!result) {
+    resetResult("Missing elevation or station below terrain");
+    return;
+  }
+  lastResult = result;
+  renderResult(result);
+  updateLine();
+  if (loading) $("linkStatus").textContent = "Loading buildings and canopy…";
+  else {
+    if (failed.length)
+      $("linkStatus").textContent =
+        "⚠ Missing " + failed.join(" and ") + " on part of the path";
+    linkFailed = failed;
+    showObstacleStatus();
+  }
+  $("systemStatus").textContent =
+    "Terrain z12 · " + result.g.points.length + " samples · link CPU";
+}
 function resetResult(msg) {
   lastResult = null;
+  linkFailed = [];
+  showObstacleStatus();
   $("linkStatus").textContent = msg;
   for (const d of ["AB", "BA"]) {
     $("rx" + d).innerHTML = "— <small>dBm</small>";
@@ -1350,7 +1389,7 @@ async function runCoverage() {
   auto = true;
   const id = job,
     [origin, candidate] = [+$("origin").value, +$("candidate").value],
-    radios = Promise.all([radio(origin, true), radio(candidate, true)]),
+    radios = Promise.all([radio(origin), radio(candidate)]),
     opts = options(),
     scales = coverageScales(),
     radius = coverageRadius(),
