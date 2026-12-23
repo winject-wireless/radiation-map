@@ -1376,3 +1376,9 @@ footer[data-marquee="on"]:focus-within .footer-track {
     animation: none;
   }
 }
+
+/* Pinching zooms the map, never the page: a zoomed page pushes the header and the
+   tabs off the screen. iOS ignores user-scalable=no, so the gesture is off here too. */
+html {
+  touch-action: pan-x pan-y;
+}
