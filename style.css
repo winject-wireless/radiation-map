@@ -1407,30 +1407,6 @@ label.opacity {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-/* Direction of a directional antenna, around the station marker. */
-.marker .heading {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 64px;
-  height: 64px;
-  margin: -32px 0 0 -32px;
-  overflow: visible;
-  pointer-events: none;
-  fill: #4ea7ff;
-  stroke: white;
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-.marker.b .heading {
-  fill: #fdb862;
-}
-.marker.extra .heading {
-  fill: #67dfbe;
-}
-.marker.down small {
-  top: 47px;
-}
 /* The beam button still fits in one row on a narrow phone. */
 @media (max-width: 400px) {
   .map-tools:has(#beamsTool:not([hidden])) select {

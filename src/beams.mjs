@@ -87,6 +87,7 @@ precision highp float;
 in vec3 facing;
 in vec3 value;
 uniform float thickness;
+uniform float opacity;
 out vec4 result;
 float line(float x, float width) {
   float pixels = abs(x) / max(fwidth(x), 1e-5);
@@ -103,7 +104,7 @@ void main() {
   float half_power = line(loss - 3.0, 2.5 * thickness),
     middle = 0.55 * max(line(value.y, thickness), line(value.z, thickness));
   float white = max(half_power, middle);
-  float alpha = mix(0.5, 1.0, white);
+  float alpha = mix(opacity, min(1.0, 2.0 * opacity), white);
   result = vec4(mix(color, vec3(1.0), white) * alpha, alpha);
 }`;
 
@@ -125,6 +126,7 @@ export class BeamLayer {
   id = "antenna-beams";
   type = "custom";
   renderingMode = "2d";
+  opacity = 0.5; // of the surface, the lines are stronger
   #beams = [];
   #meshes = new Map(); // shape and direction -> buffers
   #program = null;
@@ -206,6 +208,7 @@ export class BeamLayer {
       gl.getUniformLocation(this.#program, "thickness"),
       globalThis.devicePixelRatio || 1,
     );
+    gl.uniform1f(gl.getUniformLocation(this.#program, "opacity"), this.opacity);
     // Hills do not hide a beam: its size is not a distance on the ground.
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);

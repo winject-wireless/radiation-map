@@ -26,7 +26,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=beams" />
+    <link rel="stylesheet" href="./style.css?v=opacity" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -35,7 +35,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=beams"></script>
+    <script type="module" src="./src/app.mjs?v=opacity"></script>
   </head>
   <body>
     <header>
@@ -67,6 +67,7 @@
           <h2>Control points</h2>
           <button id="addStation">+ Station</button><button id="fit" title="Fit all stations">Fit map</button>
         </div>
+        <label class="opacity" id="beamsRow" hidden>Beam opacity<input autocomplete="off" id="beamsAlpha" type="range" min="0" max="100" value="50" /><output id="beamsOpacity"></output></label>
         <div id="stations"></div>
         </div>
         <section class="tabpanel" id="panel-coverage" role="tabpanel" aria-labelledby="tab-coverage" data-panel="coverage">

@@ -1,4 +1,4 @@
-import { BeamLayer } from "./beams.mjs?v=beams";
+import { BeamLayer } from "./beams.mjs?v=opacity";
 import * as views from "./profile-view.mjs?v=profile";
 import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
@@ -51,8 +51,6 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-  deg,
-  rad,
 } from "./rf.mjs?v=beams";
 import {
   Terrain,
@@ -535,31 +533,14 @@ function lineData() {
     properties: {},
   };
 }
-// 3D pattern and heading arrow of every directional antenna.
+// 3D pattern of every directional antenna.
 const beamLayer = new BeamLayer(),
   aims = new WeakMap(); // station that follows another one -> its last direction
 const peakOf = (s) => (followed(stations.indexOf(s)) >= 0 && aims.get(s)) || s;
-// Arrows on the markers. A tilted map shortens directions away from the viewer.
-function updateHeadings() {
-  if (!map) return;
-  const pitch = rad(map.getPitch());
-  stations.forEach((s, i) => {
-    const el = markers[i]?.getElement();
-    if (!el) return;
-    const arrow = el.querySelector(".heading"),
-      turn = rad(peakOf(s).azimuth - map.getBearing()),
-      right = Math.sin(turn),
-      up = Math.cos(turn) * Math.cos(pitch);
-    arrow.toggleAttribute("hidden", s.antenna !== "directional");
-    arrow.style.transform = `rotate(${deg(Math.atan2(right, up))}deg)`;
-    // Leaves room for an arrow that points at the label.
-    el.classList.toggle("down", s.antenna === "directional" && up < -0.5 * Math.hypot(right, up));
-  });
-}
 function updateBeams() {
-  updateHeadings();
   const directional = stations.filter(hasBeam);
-  $("beamsTool").hidden = !directional.length;
+  $("beamsTool").hidden = $("beamsRow").hidden = !directional.length;
+  beamLayer.opacity = +$("beamsAlpha").value / 100;
   beamLayer.update(
     $("beams").checked
       ? directional.map((s) => ({
@@ -1195,10 +1176,6 @@ function addMarker(i) {
   el.className = "marker " + (i > 1 ? "extra" : i ? "b" : "a");
   el.textContent = pointName(i);
   el.append(document.createElement("small"));
-  el.insertAdjacentHTML(
-    "beforeend",
-    '<svg class="heading" viewBox="-32 -32 64 64" aria-hidden="true" hidden><path d="M0-30 8-18.5a20 20 0 0 0-16 0z"/></svg>',
-  );
   let marker = new maplibregl.Marker({ element: el, draggable: true })
     .setLngLat([stations[i].lon, stations[i].lat])
     .addTo(map);
@@ -1284,8 +1261,6 @@ function initMap() {
     map.on("mousemove", inspectSurface);
     map.on("click", inspectSurface);
     map.on("zoom", zoomStatus);
-    map.on("rotate", updateHeadings);
-    map.on("pitch", updateHeadings);
     map.on("load", () => {
       zoomStatus();
       $("systemStatus").textContent = "Map ready · global DEM z12";
@@ -1531,7 +1506,7 @@ const FIELDS = [
   ...["metric", "coverageAlpha", "radius", "levels", "gridMin", "gridMax"],
   ...["rssiMin", "rssiMax", "rssiThreshold"],
   ...["useBuildings", "useTrees", "canopyServer", "frequency", "model", "step", "kfactor"],
-  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "beams"],
+  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "beams", "beamsAlpha"],
   ...["elevation", "elevationAlpha", "vegetation", "vegetationAlpha"],
 ];
 for (const id of FIELDS) {
@@ -1876,6 +1851,12 @@ for (const id of ["shade", "contours", "terrain3d", "coverageVisible"])
     zoomStatus();
   };
 $("beams").onchange = updateBeams;
+const showBeamOpacity = () => ($("beamsOpacity").textContent = $("beamsAlpha").value + "%");
+$("beamsAlpha").oninput = () => {
+  showBeamOpacity();
+  updateBeams();
+};
+showBeamOpacity();
 const showOpacity = () => ($("coverageOpacity").textContent = $("coverageAlpha").value + "%");
 $("coverageAlpha").oninput = () => {
   showOpacity();
