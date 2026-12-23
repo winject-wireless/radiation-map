@@ -1,5 +1,5 @@
-import { R, interpolate } from "./rf.mjs?v=canopy-server";
-import { mercator, unproject } from "./terrain.mjs?v=canopy-server";
+import { R, interpolate } from "./rf.mjs?v=troposcatter";
+import { mercator, unproject } from "./terrain.mjs?v=troposcatter";
 
 const CIRCLE = 1.2, // outer circle radius relative to the inner semi-major axis
   CHUNK = 64,

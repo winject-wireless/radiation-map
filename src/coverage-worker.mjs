@@ -1,5 +1,5 @@
-import { terrainSampler } from "./terrain.mjs?v=canopy-server";
-import { calculate, accelerator } from "./coverage.mjs?v=worker-pool";
+import { terrainSampler } from "./terrain.mjs?v=troposcatter";
+import { calculate, accelerator } from "./coverage.mjs?v=troposcatter";
 // One worker of a CoveragePool. The first message holds the terrain and the radios. Each
 // chunk after it holds the positions of some cells of one quality level.
 let config, ground, gpu;

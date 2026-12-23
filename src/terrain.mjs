@@ -1,4 +1,4 @@
-import {R,rad,clamp} from './rf.mjs?v=canopy-server';
+import {R,rad,clamp} from './rf.mjs?v=troposcatter';
 // MAX bounds the shared cache. JOB_MAX bounds one job, about 1 MB per tile.
 // WIDE_MAX is the part of a job for coarser tiles, when an area is too large for zoom Z.
 const Z=12,T=512,MAX=48,JOB_MAX=128,WIDE_MAX=64;

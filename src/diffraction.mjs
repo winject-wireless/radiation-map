@@ -5,6 +5,9 @@
 // (ground and roofs) and over the top profile (with trees). Trees let a part of the signal
 // through, by the Weissberger model for the metres of canopy on the path.
 //
+// Far beyond the horizon the air scatters more signal over the obstacles than bends around
+// them. This is the troposcatter part of ITU-R P.1812, combined with the diffraction as there.
+//
 // The work per profile point does not depend on frequency or radios. reduceProfiles() does
 // it on the CPU and SHADER on the GPU, with the same numbers. obstruction() does the rest.
 
@@ -267,6 +270,46 @@ function groundLoss(d, h1, h2, ae, hz) {
   }
   return Math.max(0, sphere - bullington(knifeLoss(v), d));
 }
+// Sea-level refractivity of the air in N-units by latitude. P.1812 reads it from a world map.
+// This is a straight line between the reference atmospheres of ITU-R P.835 (low, middle and
+// high latitude, mean of summer and winter). Deserts are lower, humid coasts can be higher.
+const AIR = [
+  [15, 374],
+  [35, 331],
+  [60, 320],
+];
+export function refractivity(lat) {
+  const x = Math.abs(lat);
+  if (x <= AIR[0][0]) return AIR[0][1];
+  for (let i = 1; i < AIR.length; i++) {
+    const [[x0, n0], [x1, n1]] = [AIR[i - 1], AIR[i]];
+    if (x < x1) return n0 + ((n1 - n0) * (x - x0)) / (x1 - x0);
+  }
+  return AIR.at(-1)[1];
+}
+// Troposcatter loss of ITU-R P.1812 for half of the time, in dB above free space, which
+// takes the distance out of it. angle: between the rays from both antennas to their horizons,
+// in rad. air: refractivity in N-units.
+export function scatterLoss(angle, hz, air) {
+  const f = hz / 1e9;
+  return (
+    190.1 - 92.45 + 5 * Math.log10(f) - 2.5 * Math.log10(f / 2) ** 2 + 573 * angle - 0.15 * air
+  );
+}
+// Loss in dB for the 5 numbers of one profile, and whether most of the signal is scattered.
+// Without path.air there is no scatter.
+function terrainLoss(r, at, path, hz) {
+  const loss = diffraction(r, at, path, hz),
+    [slopeA, slopeB] = [r[at + 1], r[at + 2]];
+  if (!path.air || slopeA < (path.zB - path.zA) / path.d) return { loss, scattered: false };
+  // The slopes include the curved ground, so their sum is the angle between the rays.
+  const scatter = scatterLoss(slopeA + slopeB, hz, path.air),
+    best = Math.min(loss, scatter);
+  return {
+    loss: best - 5 * Math.log10(1 + 10 ** (-0.2 * Math.abs(loss - scatter))),
+    scattered: scatter < loss,
+  };
+}
 // Delta-Bullington loss in dB for the 5 numbers of one profile.
 function diffraction(r, at, { d, zA, zB, ae }, hz) {
   const w = 299792458 / hz,
@@ -291,16 +334,17 @@ export function foliageLoss(depth, hz) {
   return depth < 14 ? 0.45 * f * depth : 1.33 * f * depth ** 0.588;
 }
 // Losses in dB above free space at one frequency from the result of ray i. second: use the
-// second frequency of the ray. Returns { solid, trees, depth }: loss of ground and roofs,
-// what trees add, and the metres of trees on the path.
+// second frequency of the ray. path: { d, zA, zB, ae, air }, air from refractivity().
+// Returns { solid, trees, depth, scattered }: loss of ground and roofs with scatter in the
+// air, what trees add, the metres of trees on the path, and whether scatter carries most.
 // Signals over and through the trees add up in power. The sum lies between no trees (thin
 // canopy) and solid trees (deep canopy).
 export function obstruction(result, i, path, hz, second = false) {
   const at = i * RESULT,
-    solid = diffraction(result, at, path, hz),
+    { loss: solid, scattered } = terrainLoss(result, at, path, hz),
     depth = result[at + (second ? 11 : 10)];
-  if (!(depth > 0)) return { solid, trees: 0, depth: 0 };
-  const over = 10 ** (Math.min(0, solid - diffraction(result, at + 5, path, hz)) / 10),
+  if (!(depth > 0)) return { solid, trees: 0, depth: 0, scattered };
+  const over = 10 ** (Math.min(0, solid - terrainLoss(result, at + 5, path, hz).loss) / 10),
     through = 10 ** (-foliageLoss(depth, hz) / 10);
-  return { solid, trees: -10 * Math.log10(over + through * (1 - over)) || 0, depth };
+  return { solid, trees: -10 * Math.log10(over + through * (1 - over)) || 0, depth, scattered };
 }

@@ -3,7 +3,7 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=canopy-server";
+} from "./coverage-map.mjs?v=troposcatter";
 import {
   metaTile,
   registerOverlays,
@@ -11,8 +11,8 @@ import {
   elevationAt,
   ramps,
   canopyBounds,
-} from "./overlays.mjs?v=canopy-server";
-import { CoveragePool, mapBytes, workerCount } from "./coverage-pool.mjs?v=worker-pool";
+} from "./overlays.mjs?v=troposcatter";
+import { CoveragePool, mapBytes, workerCount } from "./coverage-pool.mjs?v=troposcatter";
 import {
   Obstacles,
   CANOPY_SERVER,
@@ -21,10 +21,10 @@ import {
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=canopy-server";
+} from "./obstacles.mjs?v=troposcatter";
 import { Completion } from "./completion.mjs?v=completion";
 const obstacles = new Obstacles();
-import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=canopy-server";
+import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=troposcatter";
 import {
   R,
   C,
@@ -38,13 +38,13 @@ import {
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=canopy-server";
+} from "./rf.mjs?v=troposcatter";
 import {
   Terrain,
   TILE_ENDPOINT,
   mercator,
   terrainSampler,
-} from "./terrain.mjs?v=canopy-server";
+} from "./terrain.mjs?v=troposcatter";
 import {
   cleanStations,
   cleanView,
@@ -52,7 +52,7 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=canopy-server";
+} from "./workspace.mjs?v=troposcatter";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -628,11 +628,12 @@ function showAngles(dir, azimuth, elevation) {
   $("azNeedle" + dir).setAttribute("transform", `rotate(${azimuth ?? 0})`);
   $("elNeedle" + dir).setAttribute("transform", `rotate(${-(elevation ?? 0)})`);
 }
-// Value of one direction by both models, the better one first, or by the only one.
+// Value of one direction, with the names of the models if there are two. The first one is the
+// model of the coverage map.
+const MODELS = ["ITU", "L–R"];
 function estimates(q, key) {
-  const values = [q, q.itm].filter(Boolean).map((x) => x[key]),
-    [high, low] = [Math.max(...values), Math.min(...values)].map((x) => signed(x, key));
-  return high === low ? high : high + " to " + low;
+  const values = [q, q.itm].filter(Boolean).map((x) => signed(x[key], key));
+  return values.length < 2 ? values[0] : values.map((x, i) => MODELS[i] + " " + x).join(" · ");
 }
 const signed = (x, key) => (key === "margin" && x >= 0 ? "+" : "") + f(x);
 function renderResult(res) {
@@ -646,7 +647,8 @@ function renderResult(res) {
     const enough = q.margin >= 0,
       agreed = !q.itm || q.itm.margin >= 0 === enough,
       verdict = agreed ? (enough ? "good" : "bad") : "warn";
-    $("rx" + dir).innerHTML = estimates(q, "rx") + " <small>dBm</small>";
+    $("rx" + dir).innerHTML =
+      estimates(q, "rx").replace(/[A-Z][^ ]*/g, "<small>$&</small>") + " <small>dBm</small>";
     $("rx" + dir).className = "value " + verdict;
     $("margin" + dir).textContent = "Margin " + estimates(q, "margin") + " dB";
     $("margin" + dir).className = "margin " + verdict;
@@ -656,15 +658,16 @@ function renderResult(res) {
       q.itm === undefined
         ? ""
         : q.itm
-          ? "Longley–Rice: path " + f(q.itm.loss) + " dB · terrain " + f(q.itm.diff) + " dB" +
+          ? "L–R (Longley–Rice): path " + f(q.itm.loss) + " dB · terrain " + f(q.itm.diff) + " dB" +
             (q.itm.unusual ? " · ⚠ outside its usual range" : "")
           : "Longley–Rice: not valid for this path";
     $("loss" + dir).textContent =
-      (q.itm ? "P.526: path " : "Path ") +
+      (q.itm ? "ITU: path " : "Path ") +
       f(q.loss) +
-      " dB · diffraction " +
+      " dB · terrain " +
       f(q.diff) +
       " dB" +
+      (q.scattered ? " (mostly scatter in the air)" : "") +
       (q.depth ? " · trees " + f(q.trees) + " dB (" + f(q.depth, 0) + " m)" : "") +
       (q.pattern ? " · beam " + f(q.pattern) + " dB" : "");
   }
@@ -1476,7 +1479,7 @@ async function runCoverage() {
       }),
       mine = new CoveragePool(
         () =>
-          new Worker(new URL("./coverage-worker.mjs?v=worker-pool", import.meta.url), {
+          new Worker(new URL("./coverage-worker.mjs?v=troposcatter", import.meta.url), {
             type: "module",
           }),
         opts.model === "terrain" ? count : 1, // the other models are quick

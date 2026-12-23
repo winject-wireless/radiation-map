@@ -1,9 +1,9 @@
-import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=canopy-server";
+import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=troposcatter";
 import {
   CANOPY_SIZE,
   CANOPY_Z,
   importedHeight,
-} from "./obstacles.mjs?v=canopy-server";
+} from "./obstacles.mjs?v=troposcatter";
 
 export const ramps = {
   elevation: [

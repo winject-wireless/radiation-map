@@ -1,7 +1,7 @@
-import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=canopy-server";
-import { decodeBuildings } from "./mvt.mjs?v=canopy-server";
-import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=canopy-server";
-import { TileStore } from "./tiles.mjs?v=canopy-server";
+import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=troposcatter";
+import { decodeBuildings } from "./mvt.mjs?v=troposcatter";
+import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=troposcatter";
+import { TileStore } from "./tiles.mjs?v=troposcatter";
 
 export const BUILDING_Z = 14,
   CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile

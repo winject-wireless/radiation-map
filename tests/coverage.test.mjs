@@ -67,6 +67,21 @@ test("Coverage matches point model including diffraction and EIRP", async () => 
   ])
     assert.ok(Math.abs(result[name][1] - expected) < 0.0001, name);
 });
+test("Coverage matches point model beyond the horizon, where scatter carries the signal", async () => {
+  const from = { ...a, lat: 20 },
+    p = { ...b, lat: 21, lon: 0.9 };
+  const { ab, ba } = link(
+    profilePoints(from, p, 200).map((q) => ({ ...q, h: 0 })),
+    from,
+    p,
+    config.opts,
+  );
+  assert.ok(ab.scattered && ba.scattered);
+  const positions = Float64Array.from(place(p)),
+    result = await run({ a: from, positions, step: 200 }, () => 0);
+  assert.ok(Math.abs(result.outgoing[0] - ab.rx) < 0.001);
+  assert.ok(Math.abs(result.incoming[0] - ba.rx) < 0.001);
+});
 test("GPU results are used only when they agree with the CPU", async () => {
   const cpu = await run({}, at(sample)),
     right = async (samples, rays) =>
