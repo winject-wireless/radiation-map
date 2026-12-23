@@ -35,24 +35,9 @@ header {
   flex-shrink: 0;
 }
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.35px;
-}
-.brand svg {
-  width: 31px;
-  height: 31px;
-  color: var(--blue);
-}
-.brand small {
-  display: block;
-  font-size: 10px;
-  color: var(--muted);
-  font-weight: 400;
-  letter-spacing: 0.1px;
+  width: 170px;
+  height: auto;
+  min-width: 0;
 }
 .spacer {
   flex: 1;
@@ -498,13 +483,7 @@ footer {
     padding: 0 10px;
   }
   .brand {
-    font-size: 15px;
-  }
-  .brand small {
-    display: none;
-  }
-  .brand svg {
-    width: 25px;
+    width: 138px;
   }
   .version {
     display: none;
