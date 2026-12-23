@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calculate, pathTracer } from "../src/coverage.mjs";
-import { TRACE } from "../src/coverage-gpu.mjs";
+import { TRACE, finished } from "../src/coverage-gpu.mjs";
 import {
   BLOCKED,
   INCOMPLETE,
@@ -131,6 +131,35 @@ test("A GPU lost during a run leaves the rest to the CPU, in order", async () =>
   assert.equal(got.length, 3000);
   got.forEach((x, i) => assert.ok(Math.abs(x - expected[i]) < 0.01));
   assert.deepEqual([...new Set(engines)], ["WebGPU", "CPU"]);
+});
+test("A path the GPU did not finish is not taken for a result", () => {
+  const result = new Float32Array(3 * TRACE);
+  for (const [i, mark] of [1, 2, 1].entries()) result[(i + 1) * TRACE - 1] = mark;
+  assert.deepEqual(
+    [0, 1, 2].map((i) => finished(result.slice())[(i + 1) * TRACE - 1]),
+    [0, 1, 0],
+  );
+  result[3 * TRACE - 1] = 0;
+  assert.throws(() => finished(result), /stopped early/);
+});
+test("Wrong results after a good first batch are found too", async () => {
+  const positions = new Float64Array(2 * 3000);
+  for (let i = 0; i < 3000; i++)
+    positions.set(place({ lat: 0.001, lon: 0.001 + i * 2e-6 }), 2 * i);
+  const gpu = fakeGpu(at(sample)),
+    works = gpu.run,
+    got = [],
+    expected = [];
+  gpu.samples = 5000;
+  let calls = 0;
+  gpu.run = async (paths) => {
+    const result = await works(paths);
+    return ++calls === 4 ? result.fill(0) : result;
+  };
+  await calculate({ ...config, positions }, at(sample), null, (_, r) => expected.push(...r.loss));
+  await calculate({ ...config, positions }, at(sample), gpu, (_, r) => got.push(...r.loss));
+  assert.ok(gpu.failed && calls >= 4);
+  got.forEach((x, i) => assert.ok(Math.abs(x - expected[i]) < 0.01));
 });
 test("Scatter does not hide GPU errors behind the horizon", async () => {
   // Smooth surface 30 m too low.

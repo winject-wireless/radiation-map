@@ -1719,7 +1719,7 @@ async function runCoverage() {
       began = performance.now(),
       mine = new CoveragePool(
         () =>
-          new Worker(new URL("./coverage-worker.mjs?v=beams", import.meta.url), {
+          new Worker(new URL("./coverage-worker.mjs?v=marked", import.meta.url), {
             type: "module",
           }),
         count,

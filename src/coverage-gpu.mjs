@@ -18,6 +18,20 @@ export const PATH = 12;
 export const TRACE = RESULT + 2;
 export const MAX_CELLS = 65536; // of one run() call
 
+// The shader marks each path it has finished with these instead of 0 and 1. A phone can stop a
+// dispatch half way without any error, and the rest of the buffer is 0 then, which would
+// look like a valid profile with about 12 dB too much loss.
+const DONE = 1,
+  NO_GROUND = 2;
+// Replaces the marks by 0 and 1, see TRACE. Throws when a path has none.
+export function finished(result) {
+  for (let i = RESULT + 1; i < result.length; i += TRACE) {
+    if (result[i] !== DONE && result[i] !== NO_GROUND) throw Error("GPU stopped early");
+    result[i] -= DONE;
+  }
+  return result;
+}
+
 const TILE_Z = 12,
   ABSENT = 1, // in a grid of tiles: 0 for nothing there, else the number of the tile + 2
   NO_DATA = -1e6; // elevation, as shaders may not rely on NaN
@@ -140,7 +154,7 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
   var h=vec2f(g.y-g.x);
   if(j<n){
    let s=sampleAt(way.xyz,t);
-   if(!s.found){result[out+${RESULT + 1}u]=1.0;return;}
+   if(!s.found){result[out+${RESULT + 1}u]=${NO_GROUND}.0;return;}
    missed+=s.missed;
    wooded=wooded||s.height.y>s.height.x;
    h=s.height-g.x;
@@ -192,7 +206,7 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
  result[out+10u]=f32(depth.x)*d/count;
  result[out+11u]=f32(depth.y)*d/count;
  result[out+${RESULT}u]=missed;
- result[out+${RESULT + 1}u]=0.0;
+ result[out+${RESULT + 1}u]=${DONE}.0;
 }`;
 
 // Lookup table for the tiles of one layer, a rectangle around them. tiles: map by "x/y". unique:
@@ -371,7 +385,7 @@ export async function gpuTracer({ a, tiles, wide, layers }) {
               tracer.samples * Math.max(0.25, Math.min(2, TARGET_MS / Math.max(ms, 1))),
             ),
           );
-        return new Float32Array(read.getMappedRange().slice(0));
+        return finished(new Float32Array(read.getMappedRange().slice(0)));
       } finally {
         for (const buffer of [input, out, read]) buffer.destroy();
       }

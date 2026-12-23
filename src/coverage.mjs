@@ -14,7 +14,7 @@ import {
   treeReach,
 } from "./diffraction.mjs?v=beams";
 import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=beams";
-import { MAX_CELLS, PATH, TRACE, WORLD } from "./coverage-gpu.mjs?v=beams";
+import { MAX_CELLS, PATH, TRACE, WORLD } from "./coverage-gpu.mjs?v=marked";
 import { mercator, unproject } from "./terrain.mjs?v=beams";
 import { obstructionSampler } from "./obstacles.mjs?v=beams";
 
@@ -70,13 +70,13 @@ export function pathTracer(a, ground, layers) {
     return out;
   };
 }
-// Whether GPU results give the losses of the CPU, for up to 64 paths of a batch. Browsers and
+// Whether GPU results give the losses of the CPU, for up to `most` paths of a batch. Browsers and
 // drivers differ, so each run checks its own. Rounding may move a point across the edge of a
 // pixel, a roof or the limit for trees, so single paths may differ. Without scatter, which
 // would hide errors behind the horizon.
-function agrees(traced, paths, trace, k, hz) {
+function agrees(traced, paths, trace, k, hz, most = 64) {
   const count = paths.length / PATH,
-    every = Math.ceil(count / 64),
+    every = Math.ceil(count / most),
     picked = Array.from({ length: Math.ceil(count / every) }, (_, i) => i * every),
     some = new Float64Array(picked.length * PATH);
   picked.forEach((i, j) => some.set(paths.subarray(i * PATH, (i + 1) * PATH), j * PATH));
@@ -235,8 +235,13 @@ export async function calculate(config, ground, gpu, onBatch) {
     gpu.waited += performance.now() - began;
     if (!batch.cells.length) return finish(batch, [], "CPU");
     if (result && !gpu.failed) {
-      gpu.trusted ||= agrees(result, batch.paths, trace, opts.k, a.freq * 1e6);
-      if (gpu.trusted) return finish(batch, result, "WebGPU");
+      const check = (most) => agrees(result, batch.paths, trace, opts.k, a.freq * 1e6, most);
+      // A good first batch does not vouch for the later ones. A few paths are enough there, and
+      // more when one of them differs.
+      if ((gpu.trusted && check(8)) || check(64)) {
+        gpu.trusted = true;
+        return finish(batch, result, "WebGPU");
+      }
     }
     gpu.failed = true;
     onCpu(batch.first, batch.end);
