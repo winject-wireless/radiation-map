@@ -125,14 +125,22 @@ export function placed(m, [x, y, z], s) {
   return out;
 }
 
-// MapLibre custom layer. update() takes [{ lat, lon, beamH, beamV, peak, size, height, amsl }]
-// with the distance to the surface at the peak and the antenna height in metres, above ground or, if amsl,
-// above sea level.
+// CSS pixels of (x, y, z) in a view of the given size, or null behind the camera.
+export function toScreen(m, [x, y, z], width, height) {
+  const [a, b, , w] = [0, 1, 2, 3].map((i) => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i]);
+  return w > 0 ? [((a / w + 1) / 2) * width, ((1 - b / w) / 2) * height] : null;
+}
+
+// MapLibre custom layer. update() takes [{ lat, lon, beamH, beamV, peak, size, height }] with
+// the distance to the surface at the peak and the antenna height above ground in metres.
+// onFrame(lift) runs for each picture: lift({ lat, lon }, height) is the way in pixels, [right,
+// down], from the ground there to that height above it.
 export class BeamLayer {
   id = "antenna-beams";
   type = "custom";
   renderingMode = "3d"; // depth test against 3D terrain and buildings
   opacity = 0.5; // of the surface, the lines are stronger
+  onFrame = null;
   #beams = [];
   #meshes = new Map(); // shape and direction -> buffers
   #program = null;
@@ -203,9 +211,24 @@ export class BeamLayer {
     return [key, mesh];
   }
   render(gl, { defaultProjectionData }) {
-    if (!this.#program) return;
     const map = this.#map,
-      used = new Set();
+      matrix = defaultProjectionData.mainMatrix,
+      { clientWidth, clientHeight } = map.getCanvas(),
+      used = new Set(),
+      // Mercator position at a height above ground, and the length of a metre there. The
+      // ground is flat at height 0 without 3D terrain.
+      place = ({ lat, lon }, height) => {
+        const { u, v } = mercator({ lat, lon }),
+          metre = 1 / (2 * Math.PI * R * Math.cos(rad(lat)));
+        return { metre, at: [u, v, ((map.queryTerrainElevation([lon, lat]) ?? 0) + height) * metre] };
+      };
+    this.onFrame?.((point, height) => {
+      const [low, high] = [0, height].map((h) =>
+        toScreen(matrix, place(point, h).at, clientWidth, clientHeight),
+      );
+      return low && high ? [high[0] - low[0], high[1] - low[1]] : [0, 0];
+    });
+    if (!this.#program) return;
     gl.useProgram(this.#program);
     gl.uniform1f(
       gl.getUniformLocation(this.#program, "thickness"),
@@ -215,23 +238,16 @@ export class BeamLayer {
     gl.disable(gl.CULL_FACE);
     const drawn = this.#beams.map((beam) => {
       const [key, mesh] = this.#mesh(beam),
-        { u, v } = mercator(beam),
-        // Null without 3D terrain. The map is flat at height 0 then.
-        ground = map.queryTerrainElevation([beam.lon, beam.lat]),
-        height = beam.amsl ? (ground === null ? 0 : beam.height) : (ground ?? 0) + beam.height,
-        metre = 1 / (2 * Math.PI * R * Math.cos(rad(beam.lat))); // in Mercator units
+        { metre, at } = place(beam, beam.height);
       used.add(key);
-      return [
-        mesh,
-        placed(defaultProjectionData.mainMatrix, [u, v, height * metre], beam.size * metre),
-      ];
+      return [mesh, placed(matrix, at, beam.size * metre)];
     });
     // The depth of all beams first, then the color where nothing is nearer. So a far side,
     // another beam or anything behind a hill does not show through.
     for (const visible of [false, true]) {
       gl.colorMask(visible, visible, visible, visible);
-      for (const [mesh, matrix] of drawn) {
-        gl.uniformMatrix4fv(gl.getUniformLocation(this.#program, "matrix"), false, matrix);
+      for (const [mesh, moved] of drawn) {
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.#program, "matrix"), false, moved);
         gl.bindVertexArray(mesh.array);
         gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
       }

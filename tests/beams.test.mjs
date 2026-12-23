@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NUMBERS, beamMesh, direction, placed, signalRange } from "../src/beams.mjs";
+import { NUMBERS, beamMesh, direction, placed, signalRange, toScreen } from "../src/beams.mjs";
 import { beamLoss, deg, fspl } from "../src/rf.mjs";
 
 const near = (a, b, limit = 1e-9) => assert.ok(Math.abs(a - b) <= limit, `${a} is not ${b}`);
@@ -63,4 +63,11 @@ test("the edge of a beam has the chosen signal in free space", () => {
   near(signalRange(31, -50, 915e6) / range, 10);
   // 10 dB off the peak, the surface is where the weaker signal has the same level.
   near(31 - 10 - fspl(range * 10 ** (-10 / 20), 915e6), -30);
+});
+
+test("a place on the screen counts from the top left", () => {
+  const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  assert.deepEqual(toScreen(one, [0, 0, 0], 200, 100), [100, 50]);
+  assert.deepEqual(toScreen(one, [1, 1, 0], 200, 100), [200, 0]);
+  assert.equal(toScreen(one.with(15, -1), [0, 0, 0], 200, 100), null);
 });

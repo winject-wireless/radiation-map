@@ -1,4 +1,4 @@
-import { BeamLayer, signalRange } from "./beams.mjs?v=depth";
+import { BeamLayer, signalRange } from "./beams.mjs?v=lift";
 import * as views from "./profile-view.mjs?v=profile";
 import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
@@ -327,6 +327,7 @@ async function updateReadings() {
   const id = ++readingRevision,
     current = () => id === readingRevision,
     origin = +$("origin").value;
+  updateGrounds().catch(() => {});
   updateAim().catch(() => {}); // without elevation the readings show no data
   for (let i = 0; i < stations.length; i++) {
     if (i === origin) {
@@ -536,6 +537,31 @@ function lineData() {
 // 3D pattern of every directional antenna.
 const beamLayer = new BeamLayer(),
   aims = new WeakMap(); // station that follows another one -> its last direction
+const grounds = new WeakMap(); // station with an AMSL height -> ground elevation there
+// Antenna height above ground in metres, 0 while the ground of an AMSL height is not known.
+const aboveGround = (s) =>
+  s.reference === "AMSL" ? Math.max(0, s.agl - (grounds.get(s) ?? s.agl)) : s.agl;
+async function updateGrounds() {
+  for (const s of stations.filter((s) => s.reference === "AMSL")) {
+    const { lat, lon } = s,
+      { ground } = await groundAlong([{ lat, lon }]),
+      { u, v } = mercator({ lat, lon }),
+      z = ground(u, v);
+    // A newer call follows when the station has moved on.
+    if (Number.isFinite(z) && s.lat === lat && s.lon === lon) grounds.set(s, z);
+  }
+  updateBeams();
+}
+// The points float at the height of their antennas, with a line down to the ground.
+beamLayer.onFrame = (lift) =>
+  stations.forEach((s, i) => {
+    if (!markers[i]) return;
+    const [x, y] = lift(s, aboveGround(s)),
+      old = markers[i].getOffset();
+    if (Math.hypot(x - old.x, y - old.y) < 0.05) return;
+    markers[i].setOffset([x, y]);
+    markers[i].getElement().style.setProperty("--rise", Math.max(0, -y).toFixed(1) + "px");
+  });
 const peakOf = (s) => (followed(stations.indexOf(s)) >= 0 && aims.get(s)) || s;
 function updateBeams() {
   const directional = stations.filter(hasBeam),
@@ -555,8 +581,7 @@ function updateBeams() {
           beamV: s.beamV,
           peak: peakOf(s),
           size: size(s),
-          height: s.agl,
-          amsl: s.reference === "AMSL",
+          height: aboveGround(s),
         }))
       : [],
   );
@@ -1184,7 +1209,13 @@ function addMarker(i) {
   el.className = "marker " + (i > 1 ? "extra" : i ? "b" : "a");
   el.textContent = pointName(i);
   el.append(document.createElement("small"));
-  let marker = new maplibregl.Marker({ element: el, draggable: true })
+  let marker = new maplibregl.Marker({
+    element: el,
+    draggable: true,
+    pitchAlignment: "map",
+    rotationAlignment: "viewport",
+    subpixelPositioning: true,
+  })
     .setLngLat([stations[i].lon, stations[i].lat])
     .addTo(map);
   // Look the index up on each event: removing a station shifts later ones.
@@ -1269,6 +1300,13 @@ function initMap() {
     map.on("mousemove", inspectSurface);
     map.on("click", inspectSurface);
     map.on("zoom", zoomStatus);
+    // Undoes the flattening of the markers for their labels, see style.css.
+    const upright = () =>
+      map
+        .getContainer()
+        .style.setProperty("--upright", 1 / Math.cos((map.getPitch() * Math.PI) / 180));
+    map.on("pitch", upright);
+    upright();
     map.on("load", () => {
       zoomStatus();
       $("systemStatus").textContent = "Map ready · global DEM z12";
