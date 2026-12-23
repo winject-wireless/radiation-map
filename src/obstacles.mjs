@@ -1,7 +1,7 @@
-import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=wide-terrain";
-import { decodeBuildings } from "./mvt.mjs?v=wide-terrain";
-import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=wide-terrain";
-import { TileStore } from "./tiles.mjs?v=wide-terrain";
+import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=canopy-server";
+import { decodeBuildings } from "./mvt.mjs?v=canopy-server";
+import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=canopy-server";
+import { TileStore } from "./tiles.mjs?v=canopy-server";
 
 export const BUILDING_Z = 14,
   CANOPY_Z = 13, // native zoom of the 9.55 m raster at 512 px per tile
@@ -260,39 +260,57 @@ async function fetchBuildings(z, x, y) {
 }
 // Meta / WRI CHMv2, 95th percentile canopy height in 9.55 m cells, in metres.
 // The public bucket sends no CORS headers, so a TiTiler server reads it for us.
-// It is ours, see deploy/meta-vegetation-titiler. The public server at
-// https://titiler.xyz/cog/tiles/WebMercatorQuad/ takes the same requests.
-const TITILER =
-    "https://therooftoppri.nz/meta-vegetation-titiler/cog/tiles/WebMercatorQuad/",
-  CHM =
-    "https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/dinov3_global_chm_v2_ml3_10m_p95/chm/";
-export function canopyTileUrl(z, x, y) {
+// The default is ours, see deploy/meta-vegetation-titiler. Any other TiTiler that may read
+// the bucket works too, for example https://titiler.xyz.
+export const CANOPY_SERVER = "https://therooftoppri.nz/meta-vegetation-titiler";
+const CHM =
+  "https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/dinov3_global_chm_v2_ml3_10m_p95/chm/";
+// Base address of an entered server, the default for an empty text, null if unusable. A
+// full tile address is accepted too.
+export function canopyServer(text) {
+  if (!text.trim()) return CANOPY_SERVER;
+  let url;
+  try {
+    url = new URL(text.trim());
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash)
+    return null;
+  return url.origin + url.pathname.replace(/(\/cog(\/tiles.*)?)?\/*$/, "");
+}
+export function canopyTileUrl(z, x, y, server = CANOPY_SERVER) {
   // Files are zoom 7 quadkeys.
   let key = "";
   for (let i = z - 1; i >= z - 7; i--)
     key += ((x >> i) & 1) + 2 * ((y >> i) & 1);
   return (
-    TITILER +
+    server +
+    "/cog/tiles/WebMercatorQuad/" +
     [z, x, y].join("/") +
     ".png?tilesize=" +
     CANOPY_SIZE +
+    // Stock TiTiler takes one or the other, depending on its version. Ours takes both.
+    (server === CANOPY_SERVER ? "" : "&scale=" + CANOPY_SIZE / 256) +
     "&url=" +
     encodeURIComponent(CHM + key + ".tif")
   );
 }
-async function fetchCanopy(z, x, y) {
-  const response = await fetch(canopyTileUrl(z, x, y), {
+async function fetchCanopy(server, z, x, y) {
+  const response = await fetch(canopyTileUrl(z, x, y, server), {
     signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) {
-    // Open ocean has no file. Our server answers 404, titiler.xyz a 500 naming it.
-    const body = await response.text();
-    if (response.status === 404 || /response code: 404/.test(body)) return null;
+    // Open ocean has no file. The answer names the 404 of the bucket, with status 404 from
+    // our server and 500 from others. Any other 404 is a wrong server address.
+    if (/response code: 404/.test(await response.text())) return null;
     throw Error("Canopy HTTP " + response.status);
   }
   const image = await createImageBitmap(await response.blob(), {
     colorSpaceConversion: "none",
   });
+  if (image.width !== CANOPY_SIZE || image.height !== CANOPY_SIZE)
+    throw Error("Canopy tiles have " + image.width + " px instead of " + CANOPY_SIZE);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = CANOPY_SIZE;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -321,17 +339,31 @@ function pathTiles(points, z) {
   }
   return [...found.values()];
 }
+const canopyStore = (server) =>
+  new TileStore((z, x, y) => fetchCanopy(server, z, x, y), {
+    max: 128,
+    jobMax: 64,
+    parallel: 4,
+  });
 // Buildings, tree canopy and the kind of elevation data for the model, loaded on demand
 // around paths and areas.
 export class Obstacles {
   constructor(stores) {
     this.stores = stores ?? {
       buildings: new TileStore(fetchBuildings),
-      trees: new TileStore(fetchCanopy, { max: 128, jobMax: 64, parallel: 4 }),
+      trees: canopyStore(CANOPY_SERVER),
       surface: new TileStore(fetchSurface),
     };
     this.use = { buildings: true, trees: true };
     this.canopy = null;
+    this.server = CANOPY_SERVER;
+  }
+  // Starts with an empty store, so nothing of the previous server is kept.
+  useServer(server) {
+    if (server === this.server) return false;
+    this.server = server;
+    this.stores.trees = canopyStore(server);
+    return true;
   }
   get active() {
     return this.use.buildings || this.use.trees;

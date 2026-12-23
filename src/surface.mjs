@@ -1,4 +1,4 @@
-import { decodePolygons } from "./mvt.mjs?v=wide-terrain";
+import { decodePolygons } from "./mvt.mjs?v=canopy-server";
 
 // Same tiles as the elevation data, one mask cell per elevation pixel.
 export const SURFACE_Z = 12;

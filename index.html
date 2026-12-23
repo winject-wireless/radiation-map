@@ -10,7 +10,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=wide-terrain" />
+    <link rel="stylesheet" href="./style.css?v=canopy-server" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -19,7 +19,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=wide-terrain"></script>
+    <script type="module" src="./src/app.mjs?v=canopy-server"></script>
   </head>
   <body>
     <header>
@@ -109,6 +109,8 @@
           <label class="check"><input autocomplete="off" id="useTrees" type="checkbox" checked>Meta tree canopy</label>
           <small id="obstacleStatus" role="status">Loads automatically around links and coverage.</small>
           <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+          <label>Canopy server · TiTiler<input autocomplete="off" id="canopyServer" type="url" spellcheck="false" placeholder="https://therooftoppri.nz/meta-vegetation-titiler"></label>
+          <small id="canopyServerStatus" role="status"></small>
           <label>Detailed canopy · local GeoTIFF (m)<input autocomplete="off" id="canopy" type="file" accept=".tif,.tiff"></label>
           <small id="treeStatus" role="status">Optional. North-up EPSG:4326 or 3857</small>
           <button id="clearCanopy" disabled>Remove imported canopy</button></details>
