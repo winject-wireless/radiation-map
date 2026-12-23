@@ -1,3 +1,4 @@
+import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
 import { setText } from "./icons.mjs?v=icons";
 import {
@@ -1595,6 +1596,7 @@ new ResizeObserver(() => {
   drawProfile();
 }).observe($("map"));
 stationInputs();
+initInsets(document.querySelector("header .brand"));
 // A panel that was hidden has no width yet: draw the profile once it shows.
 initTabs(() => requestAnimationFrame(drawProfile));
 // A new deploy while this page stays open: offer the reload, never force it.
