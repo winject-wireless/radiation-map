@@ -1,7 +1,7 @@
 // 3D radiation pattern of the directional antennas, drawn on the map with the same beam
 // model as the links (patternLoss in rf.mjs). The distance from the station is the field
-// strength relative to the peak. It shows the shape and direction, not the range: the size on
-// the screen stays the same at every zoom.
+// strength relative to the peak. It shows the shape and direction, not the range. Its size is a
+// length on the ground, so it zooms with the map.
 import { R, patternLoss, rad } from "./rf.mjs?v=beams";
 import { mercator } from "./terrain.mjs?v=beams";
 
@@ -120,8 +120,9 @@ export function placed(m, [x, y, z], s) {
   return out;
 }
 
-// MapLibre custom layer. update() takes [{ lat, lon, beamH, beamV, peak, height, amsl }] with
-// the antenna height in metres above ground, or above sea level if amsl.
+// MapLibre custom layer. update() takes [{ lat, lon, beamH, beamV, peak, size, height, amsl }]
+// with the length of the beam and the antenna height in metres, above ground or, if amsl,
+// above sea level.
 export class BeamLayer {
   id = "antenna-beams";
   type = "custom";
@@ -199,9 +200,6 @@ export class BeamLayer {
   render(gl, { defaultProjectionData }) {
     if (!this.#program) return;
     const map = this.#map,
-      { clientWidth, clientHeight } = map.getCanvas(),
-      pixels = Math.min(190, Math.max(80, Math.min(clientWidth, clientHeight) * 0.33)),
-      size = pixels / (512 * 2 ** map.getZoom()),
       used = new Set();
     gl.useProgram(this.#program);
     gl.uniform1f(
@@ -209,7 +207,7 @@ export class BeamLayer {
       globalThis.devicePixelRatio || 1,
     );
     gl.uniform1f(gl.getUniformLocation(this.#program, "opacity"), this.opacity);
-    // Hills do not hide a beam: its size is not a distance on the ground.
+    // Hills do not hide a beam: its size is not its range.
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     gl.frontFace(gl.CCW);
@@ -219,12 +217,12 @@ export class BeamLayer {
         // Null without 3D terrain. The map is flat at height 0 then.
         ground = map.queryTerrainElevation([beam.lon, beam.lat]),
         height = beam.amsl ? (ground === null ? 0 : beam.height) : (ground ?? 0) + beam.height,
-        z = height / (2 * Math.PI * R * Math.cos(rad(beam.lat)));
+        metre = 1 / (2 * Math.PI * R * Math.cos(rad(beam.lat))); // in Mercator units
       used.add(key);
       gl.uniformMatrix4fv(
         gl.getUniformLocation(this.#program, "matrix"),
         false,
-        placed(defaultProjectionData.mainMatrix, [u, v, z], size),
+        placed(defaultProjectionData.mainMatrix, [u, v, height * metre], beam.size * metre),
       );
       gl.bindVertexArray(mesh.array);
       for (const face of [gl.FRONT, gl.BACK]) {

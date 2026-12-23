@@ -1,4 +1,4 @@
-import { BeamLayer } from "./beams.mjs?v=opacity";
+import { BeamLayer } from "./beams.mjs?v=ground";
 import * as views from "./profile-view.mjs?v=profile";
 import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
@@ -538,7 +538,9 @@ const beamLayer = new BeamLayer(),
   aims = new WeakMap(); // station that follows another one -> its last direction
 const peakOf = (s) => (followed(stations.indexOf(s)) >= 0 && aims.get(s)) || s;
 function updateBeams() {
-  const directional = stations.filter(hasBeam);
+  const directional = stations.filter(hasBeam),
+    // In proportion to the link, which can be a few metres or 100 km long.
+    size = Math.max(5, 0.4 * distance(...pair().map((i) => stations[i])));
   $("beamsTool").hidden = $("beamsRow").hidden = !directional.length;
   beamLayer.opacity = +$("beamsAlpha").value / 100;
   beamLayer.update(
@@ -549,6 +551,7 @@ function updateBeams() {
           beamH: s.beamH,
           beamV: s.beamV,
           peak: peakOf(s),
+          size,
           height: s.agl,
           amsl: s.reference === "AMSL",
         }))
