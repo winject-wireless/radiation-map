@@ -1215,3 +1215,23 @@ footer,
     font-size: 16px;
   }
 }
+
+/* A new version is live: offer the reload (src/update.mjs). */
+.update-bar {
+  position: fixed;
+  top: calc(60px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--panel);
+  font-size: var(--fs);
+  white-space: nowrap;
+  box-shadow: 0 6px 18px #0006;
+}

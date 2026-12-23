@@ -30,6 +30,7 @@ import {
 } from "./obstacles.mjs?v=gpu-paths";
 import { Completion } from "./completion.mjs?v=gpu-paths";
 import { initTabs } from "./tabs.mjs?v=tabs";
+import { watchUpdates } from "./update.mjs?v=update";
 const obstacles = new Obstacles();
 import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=gpu-paths";
 import {
@@ -1592,6 +1593,23 @@ new ResizeObserver(() => {
 stationInputs();
 // A panel that was hidden has no width yet: draw the profile once it shows.
 initTabs(() => requestAnimationFrame(drawProfile));
+// A new deploy while this page stays open: offer the reload, never force it.
+watchUpdates((reload) => {
+  const bar = document.createElement("div"),
+    reloadBtn = document.createElement("button"),
+    later = document.createElement("button");
+  bar.className = "update-bar";
+  bar.setAttribute("role", "status");
+  bar.append("A new version is available.");
+  reloadBtn.type = later.type = "button";
+  reloadBtn.className = "primary";
+  reloadBtn.textContent = "Reload";
+  later.textContent = "Later";
+  reloadBtn.onclick = reload;
+  later.onclick = () => bar.remove();
+  bar.append(reloadBtn, later);
+  document.body.append(bar);
+});
 for (const [a, b] of [
   ["from", "to"],
   ["to", "from"],
