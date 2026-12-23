@@ -15,6 +15,10 @@ test("Workers: one core stays free, and the copies of the tiles must fit", () =>
   assert.equal(workerCount({ bytes: 50 * MB, cores: 8, memory: 2 }), 5);
   assert.equal(workerCount({ bytes: 0, cores: undefined }), 3);
   assert.equal(mapBytes(new Map([["a", new Float32Array(4)]]), null, undefined), 16);
+  assert.equal(
+    mapBytes(new Map([["a", { height: new Float32Array(2), bins: [[1]] }]])),
+    8,
+  );
 });
 test("Chunks are small enough to share out, and large enough to be worth a message", () => {
   assert.equal(chunkSize(100, 4), 1024);

@@ -3,7 +3,10 @@ import { calculate, accelerator } from "./coverage.mjs?v=worker-pool";
 // One worker of a CoveragePool. The first message holds the terrain and the radios. Each
 // chunk after it holds the positions of some cells of one quality level.
 let config, ground, gpu;
-self.onmessage = async ({ data }) => {
+// Messages are handled one at a time: the first chunk arrives while the setup still waits for
+// the GPU, and calculate() shares its buffers between calls.
+let queue = Promise.resolve();
+async function handle(data) {
   try {
     if (data.setup) {
       const { tiles, wide, ...rest } = data.setup;
@@ -29,4 +32,7 @@ self.onmessage = async ({ data }) => {
   } catch (e) {
     postMessage({ error: e.message });
   }
+}
+self.onmessage = ({ data }) => {
+  queue = queue.then(() => handle(data));
 };

@@ -1413,7 +1413,7 @@ async function runCoverage() {
     let finished = 0,
       unavailable = 0,
       engine = "",
-      drawnPass = 0,
+      left = passes.map((p) => p.cells.length / 2),
       drawnAt = performance.now();
     const finish = () => {
       target.finished = run;
@@ -1474,13 +1474,13 @@ async function runCoverage() {
         if (id !== job) return;
         const { scale } = passes[pass],
           size = result.state.length;
+        target.merge(passes[pass], start, result);
+        left[pass] -= size;
         // Show each finished level, and long ones on the way.
-        if (pass !== drawnPass || performance.now() - drawnAt > 2000) {
+        if (!left[pass] || performance.now() - drawnAt > 2000) {
           renderCoverage();
-          drawnPass = pass;
           drawnAt = performance.now();
         }
-        target.merge(passes[pass], start, result);
         for (const state of result.state) if (state >= BLOCKED) unavailable++;
         counts.set(scale, (counts.get(scale) ?? 0) + size);
         finished += size;

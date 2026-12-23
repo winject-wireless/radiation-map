@@ -18,11 +18,15 @@ export function workerCount({ bytes, cores = 4, memory }) {
   return Math.max(1, Math.min(cores - 1, 8, fit));
 }
 
-// Size of the typed arrays in maps of tiles.
+// Size of the typed arrays in maps of tiles. A tile is one array or an object holding some.
 export function mapBytes(...maps) {
   let sum = 0;
   for (const map of maps)
-    if (map instanceof Map) for (const tile of map.values()) sum += tile?.byteLength ?? 0;
+    if (map instanceof Map)
+      for (const tile of map.values())
+        sum +=
+          tile?.byteLength ??
+          Object.values(tile ?? {}).reduce((n, part) => n + (part?.byteLength ?? 0), 0);
   return sum;
 }
 
@@ -80,6 +84,7 @@ export class CoveragePool {
           if (--open) feed(worker);
           else {
             over = true;
+            this.stop();
             resolve();
           }
         };
