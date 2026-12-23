@@ -11,7 +11,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=compact" />
+    <link rel="stylesheet" href="./style.css?v=toggles" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -20,7 +20,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=note-empty"></script>
+    <script type="module" src="./src/app.mjs?v=toggles"></script>
   </head>
   <body>
     <header>
@@ -133,27 +133,20 @@
             <div id="mapFallback">Loading map…</div>
           </div>
           <div class="map-tools">
-            <label
-              >Map<select autocomplete="off" id="basemap">
-                <option value="liberty">Street</option>
-                <option value="positron">Light</option>
-                <option value="dark">Dark</option>
-                <option value="satellite">Mapterhorn (10 m)</option>
-                <option value="esri-public">Esri World Imagery</option>
-                <option value="esri">Esri HD · API key</option>
-              </select></label
-            ><label class="check"
-              ><input autocomplete="off" id="shade" type="checkbox" checked /> Terrain shade</label
-            ><label class="check"
-              ><input autocomplete="off" id="contours" type="checkbox" checked /> Contours</label
-            ><label class="check"
-              ><input autocomplete="off" id="terrain3d" type="checkbox" /> 3D</label
-            ><label class="check"
-              ><input autocomplete="off" id="coverageVisible" type="checkbox" checked />
-              Coverage</label
-            >
-            <details id="surfaceTools">
-              <summary>Height layers</summary>
+            <select autocomplete="off" id="basemap" aria-label="Map" title="Map">
+              <option value="liberty">Street</option>
+              <option value="positron">Light</option>
+              <option value="dark">Dark</option>
+              <option value="satellite">Mapterhorn (10 m)</option>
+              <option value="esri-public">Esri World Imagery</option>
+              <option value="esri">Esri HD · API key</option>
+            </select>
+            <label class="tool" title="Terrain shade"><input autocomplete="off" id="shade" type="checkbox" checked aria-label="Terrain shade" /><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19 9.5 7l4 7 2.5-4 5 9z"/></svg></label>
+            <label class="tool" title="Contours"><input autocomplete="off" id="contours" type="checkbox" checked aria-label="Contours" /><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8c3-3 6 3 9 0s6-3 9 0M3 13c3-3 6 3 9 0s6-3 9 0M3 18c3-3 6 3 9 0s6-3 9 0"/></svg></label>
+            <label class="tool" title="3D"><input autocomplete="off" id="terrain3d" type="checkbox" aria-label="3D" /><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></label>
+            <label class="tool" title="Coverage"><input autocomplete="off" id="coverageVisible" type="checkbox" checked aria-label="Coverage" /><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.5 4.5a10.6 10.6 0 0 0 0 15M19.5 4.5a10.6 10.6 0 0 1 0 15"/></svg></label>
+                        <details id="surfaceTools">
+              <summary title="Height layers" aria-label="Height layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5zM3 12.5l9 5 9-5M3 16.5l9 5 9-5"/></svg></summary>
               <div class="surface-panel">
                 <label class="check"><input autocomplete="off" id="elevation" type="checkbox">Elevation <output id="elevationValue"></output></label>
                 <div class="heightScale" id="elevationScale"></div>

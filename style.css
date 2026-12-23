@@ -9,6 +9,9 @@
   --green: #4ee0a0;
   --red: #ff7e7e;
   --amber: #ffd17a;
+  --fs-s: 11px; /* labels, hints, meta */
+  --fs: 12px; /* controls and text */
+  --fs-h: 13px; /* headings */
 }
 * {
   box-sizing: border-box;
@@ -16,7 +19,7 @@
 body {
   margin: 0;
   font:
-    13px/1.45 system-ui,
+    12px/1.45 system-ui,
     sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -51,7 +54,7 @@ a:hover {
 }
 .version,
 .tag {
-  font-size: 11px;
+  font-size: var(--fs-s);
   border: 1px solid var(--edge);
   border-radius: 5px;
   padding: 3px 7px;
@@ -77,7 +80,7 @@ main {
   margin: 0 0 10px;
 }
 h2 {
-  font-size: 13px;
+  font-size: var(--fs-h);
   letter-spacing: 0.15px;
   margin: 0;
   font-weight: 650;
@@ -133,7 +136,7 @@ section h2 {
   margin-top: 6px;
 }
 label {
-  font-size: 11px;
+  font-size: var(--fs-s);
   color: var(--muted);
   font-weight: 500;
   display: flex;
@@ -166,7 +169,7 @@ button:focus-visible {
 button {
   cursor: pointer;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--fs-s);
   font-weight: 600;
 }
 button:hover {
@@ -193,7 +196,7 @@ button:disabled {
   margin-top: 8px;
 }
 .hint {
-  font-size: 10px;
+  font-size: var(--fs-s);
   color: var(--muted);
   margin: 8px 0;
   line-height: 1.5;
@@ -243,7 +246,7 @@ progress {
 #mapFallback {
   padding: 20px;
   color: #dce4ec;
-  font-size: 13px;
+  font-size: var(--fs);
 }
 #map:has(.maplibregl-canvas) #mapFallback {
   display: none;
@@ -284,7 +287,7 @@ progress {
   background: #12202be8;
   border-radius: 5px;
   padding: 7px 10px;
-  font-size: 11px;
+  font-size: var(--fs-s);
   max-width: calc(100% - 24px);
 }
 .legend {
@@ -296,7 +299,7 @@ progress {
   padding: 9px;
   border-radius: 5px;
   border: 1px solid var(--edge);
-  font-size: 11px;
+  font-size: var(--fs-s);
 }
 .gradient {
   margin-top: 6px;
@@ -308,7 +311,7 @@ progress {
   display: flex;
   justify-content: space-between;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-s);
 }
 .results {
   background: #141c25;
@@ -325,7 +328,7 @@ progress {
 }
 .status {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--fs-s);
   color: var(--muted);
 }
 .linkcards {
@@ -345,7 +348,7 @@ progress {
   align-items: center;
   gap: 5px;
   color: #c8d6e3;
-  font-size: 11px;
+  font-size: var(--fs-s);
   font-weight: 600;
 }
 .direction > span:last-child:not(.stationdot) {
@@ -362,7 +365,7 @@ progress {
   font-variant-numeric: tabular-nums;
 }
 .value small {
-  font-size: 12px;
+  font-size: var(--fs);
   color: var(--muted);
   letter-spacing: 0;
 }
@@ -370,12 +373,12 @@ progress {
   font-size: 19px;
 }
 .margin {
-  font-size: 12px;
+  font-size: var(--fs);
   color: var(--muted);
   margin-top: 3px;
 }
 .meta {
-  font-size: 10px;
+  font-size: var(--fs-s);
   color: var(--muted);
   margin-top: 3px;
 }
@@ -392,14 +395,14 @@ progress {
   margin: 12px 0 3px;
 }
 .profile-header h3 {
-  font-size: 12px;
+  font-size: var(--fs);
   margin: 0;
 }
 .profile-key {
   display: flex;
   gap: 10px;
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--fs-s);
   color: var(--muted);
 }
 .profile-key .key-terrain {
@@ -426,7 +429,7 @@ footer {
   gap: 8px;
   border-top: 1px solid var(--edge);
   background: #101820;
-  font-size: 10px;
+  font-size: var(--fs-s);
   color: var(--muted);
   flex-shrink: 0;
 }
@@ -450,7 +453,7 @@ footer {
   background: #fdb862;
 }
 .maplibregl-ctrl-attrib {
-  font-size: 10px !important;
+  font-size: var(--fs-s) !important;
 }
 .maplibregl-ctrl-logo {
   display: none !important;
@@ -492,7 +495,7 @@ footer {
     display: none;
   }
   header a {
-    font-size: 11px;
+    font-size: var(--fs-s);
   }
   main {
     flex-direction: column;
@@ -523,7 +526,7 @@ footer {
   }
   .profile-key {
     gap: 5px;
-    font-size: 9px;
+    font-size: var(--fs-s);
   }
   .result-header {
     flex-wrap: wrap;
@@ -536,7 +539,7 @@ footer {
     gap: 5px;
   }
   .map-note {
-    font-size: 10px;
+    font-size: var(--fs-s);
   }
   .profile-key span {
     white-space: nowrap;
@@ -562,11 +565,11 @@ footer {
   background: #09121bcc;
 }
 .credential-dialog p {
-  font-size: 12px;
+  font-size: var(--fs);
   line-height: 1.5;
 }
 .credential-dialog .hint {
-  font-size: 11px;
+  font-size: var(--fs-s);
 }
 :root {
   --bg: #0b121b;
@@ -586,14 +589,14 @@ header {
   scrollbar-color: #39516a transparent;
 }
 h2 {
-  font-size: 14px;
+  font-size: var(--fs-h);
 }
 button,
 input,
 select {
   padding: 8px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: var(--fs);
   background: #0c1622;
   border-color: #304459;
 }
@@ -623,7 +626,7 @@ button:hover {
   border-radius: 50%;
   width: 28px;
   height: 28px;
-  font-size: 13px;
+  font-size: var(--fs);
   font-weight: 750;
   color: #081625;
   flex: none;
@@ -637,7 +640,7 @@ button:hover {
 .location label {
   flex: 1;
   gap: 1px;
-  font-size: 10px;
+  font-size: var(--fs-s);
 }
 .location input {
   background: none;
@@ -662,7 +665,7 @@ button:hover {
 .station summary {
   padding: 7px 12px 9px;
   color: #b6cce0;
-  font-size: 11px;
+  font-size: var(--fs-s);
   border-top: 1px solid #253649;
 }
 .station details[open] summary::after {
@@ -767,7 +770,7 @@ button:hover {
     gap: 5px 10px;
   }
   .map-tools label {
-    font-size: 10px;
+    font-size: var(--fs-s);
   }
   .map-panel {
     height: 53dvh;
@@ -777,13 +780,13 @@ button:hover {
     bottom: 25px;
   }
   .status {
-    font-size: 10px;
+    font-size: var(--fs-s);
   }
   .profile-key {
-    font-size: 9px;
+    font-size: var(--fs-s);
   }
   .location input {
-    font-size: 13px;
+    font-size: var(--fs);
   }
   .pin {
     height: 40px;
@@ -793,10 +796,10 @@ button:hover {
     width: 160px;
   }
   .direction {
-    font-size: 11px;
+    font-size: var(--fs-s);
   }
   .meta {
-    font-size: 10px;
+    font-size: var(--fs-s);
   }
   .linkcards {
     gap: 6px;
@@ -856,14 +859,14 @@ button:hover {
 
 .model-note {position:relative;display:inline-flex;vertical-align:middle;margin-left:4px;}
 .model-note button {border:0;background:transparent;color:var(--muted);padding:2px 5px;font-size:14px;}
-.model-note [role="tooltip"] {display:none;position:absolute;top:100%;left:-100px;width:220px;max-width:calc(100vw - 40px);z-index:20;padding:10px 12px;border:1px solid var(--edge);border-radius:8px;background:#101b29;color:var(--text);font-size:12px;font-weight:400;line-height:1.5;box-shadow:0 6px 20px #0008;}
+.model-note [role="tooltip"] {display:none;position:absolute;top:100%;left:-100px;width:220px;max-width:calc(100vw - 40px);z-index:20;padding:10px 12px;border:1px solid var(--edge);border-radius:8px;background:#101b29;color:var(--text);font-size: var(--fs);font-weight:400;line-height:1.5;box-shadow:0 6px 20px #0008;}
 .model-note:hover [role="tooltip"],.model-note:focus-within [role="tooltip"] {display:block;}
 
 .pair, .obstacles[open] { display:flex; gap:6px; align-items:center }
 .pair select {width:auto;height:30px;padding:3px 8px}
 .result-header, .profile-header, .profile-key {flex-wrap:wrap}
 .obstacles[open] {flex-direction:column;align-items:stretch}
-.obstacles {margin:10px 0;font-size:12px}
+.obstacles {margin:10px 0;font-size: var(--fs)}
 .obstacles summary {cursor:pointer;margin-bottom:6px}
 .obstacles small {color:var(--muted);overflow-wrap:anywhere}
 .obstacles input {max-width:100%;height:auto}
@@ -878,23 +881,23 @@ button:hover {
 .station-body .fieldrow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .station-body label {min-width:0}
 
-#surfaceTools summary {cursor:pointer;font-size:12px;font-weight:600;color:#b9deff;padding:5px}
+#surfaceTools summary {cursor:pointer;font-size: var(--fs);font-weight:600;color:#b9deff;padding:5px}
 #surfaceTools:has(input:checked) summary {color:#78e7bd}
 .surface-panel {position:absolute;top:calc(100% + 5px);left:0;z-index:4;display:grid;gap:6px;width:min(282px,calc(100vw - 48px));background:#101c2af7;border:1px solid var(--edge);padding:12px;border-radius:10px;box-shadow:0 6px 18px #0005}
-.map-tools .surface-panel label {width:100%;margin:0;font-size:12px}
+.map-tools .surface-panel label {width:100%;margin:0;font-size: var(--fs)}
 .surface-panel output {margin-left:auto;color:#80e5c5;font-variant-numeric:tabular-nums}
 .surface-panel input[type=range] {flex:1;height:20px;padding:0;accent-color:#64bafa}
-.heightScale {display:flex;justify-content:space-between;background-size:100% 7px;background-repeat:no-repeat;padding-top:9px;font-size:10px;color:#ccdcec}
+.heightScale {display:flex;justify-content:space-between;background-size:100% 7px;background-repeat:no-repeat;padding-top:9px;font-size: var(--fs-s);color:#ccdcec}
 .surface-actions {display:flex;gap:7px}
 .surface-actions button:first-child {flex:1}
-.surface-actions button {padding:5px;font-size:11px}
+.surface-actions button {padding:5px;font-size: var(--fs-s)}
 .map-tools {z-index:3}
-.surface-panel {font-size:11px;max-height:min(290px,39dvh);overflow:auto}
+.surface-panel {font-size: var(--fs-s);max-height:min(290px,39dvh);overflow:auto}
 #treeProgress:empty {display:none}
 #treeProgress {color:#ffcf83}
-.station .buttons button {padding:5px 10px;font-size:12px}
+.station .buttons button {padding:5px 10px;font-size: var(--fs)}
 .fieldrow:has(#gridMin) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.angles {display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:7px;font-size:10px;color:var(--muted)}
+.angles {display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:7px;font-size: var(--fs-s);color:var(--muted)}
 .angles > span {display:flex;align-items:center;gap:4px}
 .angles b {color:var(--text);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .angles svg {width:20px;height:20px;flex:none;fill:none;stroke:var(--edge)}
@@ -902,14 +905,14 @@ button:hover {
 .angles .needle {stroke:#5ab3ff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .linkcard:nth-child(2) .needle {stroke:#ffbe67}
 .station-body fieldset {min-width:0;margin:10px 0 0;padding:0;border:0}
-.station-body legend {width:100%;display:flex;align-items:baseline;padding:0;font-size:12px;font-weight:650}
+.station-body legend {width:100%;display:flex;align-items:baseline;padding:0;font-size: var(--fs);font-weight:650}
 .station-body legend output {margin-left:auto;color:#8de2c2;font-variant-numeric:tabular-nums}
 .meta:empty {display:none}
 
 /* Compact layout (desktop); the phone layout keeps its larger touch targets. */
 @media (min-width: 661px) {
   body {
-    font-size: 12px;
+    font-size: var(--fs);
     line-height: 1.35;
   }
   header {
@@ -923,7 +926,7 @@ button:hover {
   .version,
   .tag {
     padding: 1px 6px;
-    font-size: 10px;
+    font-size: var(--fs-s);
   }
   .settings {
     width: 280px;
@@ -935,7 +938,7 @@ button:hover {
   }
   h2,
   section h2 {
-    font-size: 12px;
+    font-size: var(--fs);
   }
   section h2 {
     margin-bottom: 6px;
@@ -949,14 +952,14 @@ button:hover {
   select {
     padding: 3px 6px;
     border-radius: 5px;
-    font-size: 12px;
+    font-size: var(--fs);
   }
   button {
-    font-size: 11px;
+    font-size: var(--fs-s);
   }
   label {
     gap: 2px;
-    font-size: 10px;
+    font-size: var(--fs-s);
   }
   .fieldrow,
   .station-body .fieldrow {
@@ -985,19 +988,19 @@ button:hover {
   .point {
     width: 22px;
     height: 22px;
-    font-size: 11px;
+    font-size: var(--fs-s);
   }
   .pin {
     width: 28px;
     height: 28px;
   }
   .location input {
-    font-size: 11px;
+    font-size: var(--fs-s);
     line-height: 1.4;
   }
   .station summary {
     padding: 4px 10px 5px;
-    font-size: 10px;
+    font-size: var(--fs-s);
   }
   .station-body {
     padding: 0 8px 7px;
@@ -1006,11 +1009,11 @@ button:hover {
     margin-top: 6px;
   }
   .station-body legend {
-    font-size: 11px;
+    font-size: var(--fs-s);
   }
   .station .buttons button {
     padding: 3px 8px;
-    font-size: 11px;
+    font-size: var(--fs-s);
   }
   .angles {
     margin-top: 4px;
@@ -1056,14 +1059,14 @@ button:hover {
   }
   #surfaceTools summary {
     padding: 2px 4px;
-    font-size: 11px;
+    font-size: var(--fs-s);
   }
   .map-note {
     bottom: 22px;
     left: 6px;
     padding: 4px 8px;
     border-radius: 7px;
-    font-size: 10px;
+    font-size: var(--fs-s);
   }
   .legend {
     bottom: 50px;
@@ -1101,12 +1104,12 @@ button:hover {
     font-size: 16px;
   }
   .margin {
-    font-size: 11px;
+    font-size: var(--fs-s);
     margin-top: 1px;
   }
   .meta {
     margin-top: 1px;
-    font-size: 10px;
+    font-size: var(--fs-s);
   }
   .profile-header {
     margin: 5px 0 2px;
@@ -1120,4 +1123,149 @@ button:hover {
   footer {
     padding: 2px 10px;
   }
+}
+
+/* Icon toggles in the map toolbar, switches in the sidebar, one type scale. */
+.map-tools {
+  gap: 4px;
+}
+.map-tools select {
+  width: 120px;
+  margin-right: 4px;
+}
+.map-tools label.tool,
+#surfaceTools summary {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+#surfaceTools summary::-webkit-details-marker {
+  display: none;
+}
+.map-tools label.tool:hover,
+#surfaceTools summary:hover {
+  background: #1d344b;
+  color: var(--text);
+}
+.map-tools label.tool:has(input:checked),
+#surfaceTools[open] summary {
+  background: #1b4f7e;
+  border-color: #3b8fd9;
+  color: white;
+}
+#surfaceTools:has(input:checked) summary {
+  color: white;
+}
+.map-tools label.tool:has(input:disabled) {
+  opacity: 0.4;
+  cursor: default;
+}
+.map-tools label.tool:has(input:focus-visible),
+#surfaceTools summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.map-tools label.tool input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  cursor: inherit;
+}
+.map-tools svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.check {
+  gap: 8px;
+}
+.check input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 26px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #3c5269;
+  border-radius: 8px;
+  background: #0c1622;
+  cursor: pointer;
+}
+.check input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.12s;
+}
+.check input[type="checkbox"]:checked {
+  background: #1975ca;
+  border-color: #3996e5;
+}
+.check input[type="checkbox"]:checked::after {
+  background: white;
+  transform: translateX(12px);
+}
+.check input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.check input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+/* One size for controls, one for labels and notes, one for headings. */
+button,
+input,
+select,
+.station .buttons button,
+.surface-actions button,
+.surface-panel,
+.obstacles,
+.map-tools .surface-panel label,
+.model-note [role="tooltip"] {
+  font-size: var(--fs);
+}
+label,
+small,
+.hint,
+.meta,
+.margin,
+.status,
+.tag,
+.angles,
+.map-note,
+.legend,
+footer,
+.obstacles small,
+.obstacles a {
+  font-size: var(--fs-s);
+}
+.margin {
+  font-size: var(--fs);
+}
+.check,
+.surface-panel label.check {
+  font-size: var(--fs);
 }
