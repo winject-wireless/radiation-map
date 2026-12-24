@@ -351,9 +351,10 @@ async function updateReadings() {
         i,
         "← " +
           pointName(origin) +
-          " " +
+          // Two models: one per line, after the name.
+          (result?.ab.itm ? "\n" : " ") +
           (result
-            ? estimates(result.ab, "rx") + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
+            ? estimates(result.ab, "rx", "\n") + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
             : "no data"),
       );
     const noData = () => current() && show({ result: null });
@@ -729,9 +730,9 @@ function showAngles(dir, azimuth, elevation) {
 // Value of one direction, with the names of the models if there are two. The first one is the
 // model of the coverage map.
 const MODELS = ["ITU", "L–R"];
-function estimates(q, key) {
+function estimates(q, key, between = " · ") {
   const values = [q, q.itm].filter(Boolean).map((x) => signed(x[key], key));
-  return values.length < 2 ? values[0] : values.map((x, i) => MODELS[i] + " " + x).join(" · ");
+  return values.length < 2 ? values[0] : values.map((x, i) => MODELS[i] + " " + x).join(between);
 }
 const signed = (x, key) => (key === "margin" && x >= 0 ? "+" : "") + f(x);
 function renderResult(res) {
