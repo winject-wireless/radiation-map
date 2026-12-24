@@ -8,7 +8,13 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=beams";
+} from "./coverage-map.mjs?v=kept";
+import {
+  clearCoverages,
+  dropCoverage,
+  findCoverage,
+  keepCoverage,
+} from "./coverage-store.mjs?v=kept";
 import {
   metaTile,
   registerOverlays,
@@ -36,8 +42,9 @@ import {
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=beams";
+} from "./obstacles.mjs?v=places";
 import { Completion } from "./completion.mjs?v=beams";
+import { loadPlaces, stretches, stretchAt } from "./places.mjs?v=places";
 import { initTabs } from "./tabs.mjs?v=tabs";
 import { watchUpdates } from "./update.mjs?v=update";
 const obstacles = new Obstacles();
@@ -779,6 +786,7 @@ function renderResult(res) {
     " m ground";
   $("linkStatus").textContent = "Model estimate · not measured";
   drawProfile();
+  showPlaces(res.g.points);
 }
 // What the last coverage run used, in the footer.
 function showCompute(cells, gpu, workers, ms) {
@@ -787,6 +795,26 @@ function showCompute(cells, gpu, workers, ms) {
     workers + (workers === 1 ? " worker" : " workers"),
     gpu,
   ].join(" · ");
+}
+// Barangay and town names along the selected link, loaded once per link. found is null
+// until they are here, then { barangay, town } stretches, or false when they cannot be read.
+let places = { key: "", found: null };
+const placesKey = (points) =>
+  [points.length, ...[points[0], points.at(-1)].flatMap((p) => [p.lat.toFixed(5), p.lon.toFixed(5)])].join("/");
+async function showPlaces(points) {
+  const key = placesKey(points);
+  if (places.key === key) return;
+  places = { key, found: null };
+  try {
+    // Nearest place per sample is enough at some hundred samples.
+    const stride = Math.ceil(points.length / 600),
+      coarse = points.filter((_, i) => i % stride === 0 || i === points.length - 1),
+      found = stretches(coarse, await loadPlaces(points));
+    if (places.key === key) places.found = found;
+  } catch {
+    if (places.key === key) places.found = false;
+  }
+  drawProfile();
 }
 // Left and right margin of the profile plot in CSS pixels.
 const PROFILE_LEFT = 48,
@@ -880,6 +908,73 @@ $("profile").addEventListener(
 );
 $("profile").addEventListener("dblclick", () => setView(views.FULL));
 $("profileReset").onclick = () => setView(views.FULL);
+// Two rows under the profile name the barangay and the town of each stretch of the link.
+const PLACE_ROWS = 2,
+  PLACE_ROW = 14,
+  PLACE_NAMES = ["barangay", "town"];
+// Text cut with an ellipsis to fit width, "" when not even a few letters fit.
+function fitted(c, text, width) {
+  if (c.measureText(text).width <= width) return text;
+  let n = text.length;
+  while (n > 2 && c.measureText(text.slice(0, n) + "…").width > width) n--;
+  return n > 2 ? text.slice(0, n) + "…" : "";
+}
+function drawPlaces(c, { left, right, y, xx, start, end }) {
+  const found = lastResult && places.key === placesKey(lastResult.g.points) ? places.found : null;
+  c.save();
+  c.font = "10px system-ui";
+  c.textBaseline = "middle";
+  PLACE_NAMES.forEach((level, row) => {
+    const top = y + row * PLACE_ROW,
+      list = found ? found[level] : [];
+    c.fillStyle = "#93a4b5";
+    c.textAlign = "left";
+    c.fillText(level === "town" ? "Town" : "Barangay", 4, top + PLACE_ROW / 2, left - 8);
+    c.save();
+    c.beginPath();
+    c.rect(left, top, right - left, PLACE_ROW - 1);
+    c.clip();
+    c.fillStyle = "#17212c";
+    c.fillRect(left, top, right - left, PLACE_ROW - 1);
+    list.forEach((s, i) => {
+      const x0 = xx(Math.max(s.from, start)),
+        x1 = xx(Math.min(s.to, end));
+      if (x1 <= x0) return;
+      c.fillStyle = i % 2 ? "#26394b" : "#2f4a5f";
+      c.fillRect(x0, top, x1 - x0, PLACE_ROW - 1);
+      const name = fitted(c, s.name, x1 - x0 - 6);
+      if (!name) return;
+      c.fillStyle = "#dbe6f0";
+      c.fillText(name, x0 + 3, top + PLACE_ROW / 2);
+    });
+    if (!found && row === 0) {
+      c.fillStyle = "#93a4b5";
+      c.fillText(found === false ? "Places unavailable" : "Loading places…", left + 4, top + PLACE_ROW / 2);
+    }
+    c.restore();
+  });
+  c.restore();
+}
+// Height above sea level of the highest top (ground, roof or canopy) in view.
+function drawPeak(c, { x, y, peak, left, right, top }) {
+  const kind = peak.obstacle > 0 ? "roof" : peak.obstacle < 0 ? "trees" : "ground",
+    text = "top " + Math.round(peak.h + Math.abs(peak.obstacle)) + " m" + (peak.obstacle ? " (" + kind + ")" : ""),
+    width = c.measureText(text).width + 8,
+    at = Math.max(left + 2, Math.min(x - width / 2, right - width - 2)),
+    above = y - 18 >= top - 12;
+  c.save();
+  c.beginPath();
+  c.arc(x, y, 2.5, 0, 2 * Math.PI);
+  c.fillStyle = "#ffffff";
+  c.fill();
+  c.fillStyle = "#102030d0";
+  c.fillRect(at, above ? y - 17 : y + 4, width, 13);
+  c.fillStyle = "#ffffff";
+  c.textAlign = "left";
+  c.textBaseline = "alphabetic";
+  c.fillText(text, at + 4, above ? y - 7 : y + 14);
+  c.restore();
+}
 function drawProfile() {
   // Another link starts with all of it.
   if (viewLink !== names().join("-")) {
@@ -922,7 +1017,7 @@ function drawProfile() {
     left = PROFILE_LEFT,
     right = w - PROFILE_RIGHT,
     top = 16, // room for the LOS labels
-    bottom = h - 23,
+    bottom = h - 23 - PLACE_ROWS * PLACE_ROW,
     start = view.from * g.d,
     end = view.to * g.d,
     xx = (d) => left + ((right - left) * (d - start)) / (end - start),
@@ -987,9 +1082,15 @@ function drawProfile() {
       return { height: line - p[Math.round(share * (p.length - 1))].bulge, y: yy(line) };
     };
   c.fillStyle = "#93a4b5";
-  c.fillText((view.from > 0 ? "" : names()[0] + " · ") + (view.from > 0 ? km(start) : "0 km"), left, bottom + 15);
+  const axis = h - 8;
+  c.fillText((view.from > 0 ? "" : names()[0] + " · ") + (view.from > 0 ? km(start) : "0 km"), left, axis);
   c.textAlign = "right";
-  c.fillText((view.to < 1 ? "" : names()[1] + " · ") + km(end), right, bottom + 15);
+  c.fillText((view.to < 1 ? "" : names()[1] + " · ") + km(end), right, axis);
+  drawPlaces(c, { left, right, y: bottom + 2, xx, start, end });
+  const shown = seen.filter((x) => x.d >= start && x.d <= end),
+    peak = shown.reduce((a, x) => (x.h + Math.abs(x.obstacle) > a.h + Math.abs(a.obstacle) ? x : a), shown[0]);
+  if (!point && peak)
+    drawPeak(c, { x: xx(peak.d), y: yy(peak.h + Math.abs(peak.obstacle) + peak.bulge), peak, left, right, top });
   if (!point) {
     c.fillStyle = "#62b5ff";
     for (const [share, x, align] of [
@@ -1018,22 +1119,33 @@ function drawProfile() {
   c.arc(x, yy(point.line), 3, 0, 2 * Math.PI);
   c.fillStyle = "#62b5ff";
   c.fill();
-  // Clearance is from the line of sight down to the ground, roof or canopy.
-  const text =
+  // Clearance is from the line of sight down to the ground, roof or canopy; top is the
+  // height of that surface above sea level.
+  const kind = point.obstacle > 0 ? "roof" : "trees",
+    found = places.key === placesKey(lastResult.g.points) ? places.found : null,
+    named = PLACE_NAMES.map((level) => found && stretchAt(found[level], point.d)?.name).filter(Boolean),
+    rows = [
       km(point.d) +
-      " · ground " +
-      whole(point.h) +
-      " m · LOS " +
-      whole(point.line - point.bulge) +
-      " m · clearance " +
-      whole(point.clear) +
-      " m",
-    width = c.measureText(text).width + 12,
+        " · ground " +
+        whole(point.h) +
+        " m" +
+        (point.obstacle
+          ? " · top " + whole(point.h + Math.abs(point.obstacle)) + " m (" + kind + " " + whole(Math.abs(point.obstacle)) + " m)"
+          : "") +
+        " · LOS " +
+        whole(point.line - point.bulge) +
+        " m · clearance " +
+        whole(point.clear) +
+        " m",
+      ...(named.length ? [named.join(" · ")] : []),
+    ],
+    width = Math.max(...rows.map((t) => c.measureText(t).width)) + 12,
+    box = 5 + rows.length * 13,
     at = Math.max(4, Math.min(x + 8 + width > right ? x - 8 - width : x + 8, right - width));
   c.fillStyle = "#102030ed";
-  c.fillRect(at, bottom - 20, width, 18);
+  c.fillRect(at, bottom - box - 2, width, box);
   c.fillStyle = "#ffffff";
-  c.fillText(text, at + 6, bottom - 8);
+  rows.forEach((t, i) => c.fillText(t, at + 6, bottom - box + 11 + i * 13));
 }
 function setVisibility(id, visible) {
   if (map?.getLayer(id))
@@ -1448,10 +1560,39 @@ function removeRaster() {
   if (map?.getLayer("coverage-raster")) map.removeLayer("coverage-raster");
   if (map?.getSource("coverage-raster")) map.removeSource("coverage-raster");
 }
+// Keeps the results for the next visit. An imported canopy is not kept, so results with it
+// could not be used.
+async function storeCoverage() {
+  const map = coverageMap;
+  if (!map?.extent || canopyId) return;
+  const { unsaved } = map;
+  map.unsaved = false;
+  const kept = await keepCoverage(map.key, map, unsaved);
+  if (!kept && unsaved && map === coverageMap && !pool)
+    $("computeStatus").textContent += " · not kept for a reload";
+}
+// Coverage of the last visit, if it was made from the same inputs.
+async function restoreCoverage() {
+  const key = coverageKey(),
+    id = job,
+    data = await findCoverage(key);
+  // The user was faster.
+  if (!data || coverageMap || id !== job || key !== coverageKey()) return;
+  coverageMap = CoverageMap.from(data);
+  coverageMap.key = key;
+  renderCoverage();
+  const b = stations[+$("candidate").value],
+    complete = data.finished.startsWith([b.lat, b.lon, coverageRadius(), ""].join());
+  // Not continued by itself: a run too large for the device would end the page again and again.
+  auto = complete && saved.live === true;
+  $("computeStatus").textContent = "Coverage kept from " + new Date(data.time).toLocaleString();
+  $("mapNote").textContent = complete ? "" : "Coverage is unfinished. Calculate continues it.";
+}
 function clearCoverage() {
   auto = false;
   stopJob();
   removeRaster();
+  dropCoverage(coverageKey());
   $("mapNote").textContent = HINT;
 }
 function renderCoverage() {
@@ -1643,6 +1784,7 @@ async function runCoverage() {
   function fail(message) {
     if (id !== job) return;
     stopJob();
+    if (coverageMap?.unsaved) storeCoverage();
     $("mapNote").textContent = message;
   }
   try {
@@ -1703,6 +1845,7 @@ async function runCoverage() {
           performance.now() - began,
         );
       stopJob();
+      storeCoverage();
       $("mapNote").textContent = "";
     };
     if (!total && !target.extent)
@@ -1748,6 +1891,7 @@ async function runCoverage() {
         const { scale } = passes[pass],
           size = result.state.length;
         target.merge(passes[pass], start, result);
+        target.unsaved = true;
         left[pass] -= size;
         // Show each finished level, and long ones on the way.
         const now = performance.now();
@@ -2016,7 +2160,11 @@ function saveWorkspace(to = stores()) {
     typing.focus({ preventScroll: true });
   }
   const state = inputs(FIELDS);
-  Object.assign(state, { fields: { ...saved.fields, ...state.fields }, view: mapView() });
+  Object.assign(state, {
+    fields: { ...saved.fields, ...state.fields },
+    view: mapView(),
+    live: auto, // coverage follows changes
+  });
   writeWorkspace(state, to);
 }
 let keepInputs = true;
@@ -2027,17 +2175,23 @@ window.addEventListener("pagehide", (e) => {
     saveWorkspace(
       document.visibilityState === "hidden" ? stores(["sessionStorage"]) : stores(),
     );
+    if (coverageMap?.unsaved) storeCoverage(); // the finished part of a run
   }
   if (!e.persisted) stopJob();
 });
 // Mobile browsers can close a page in the background without another event.
 document.addEventListener("visibilitychange", () => {
-  if (keepInputs && document.visibilityState === "hidden") saveWorkspace();
+  if (keepInputs && document.visibilityState === "hidden") {
+    saveWorkspace();
+    if (coverageMap?.unsaved) storeCoverage();
+  }
 });
-$("reset").onclick = () => {
+$("reset").onclick = async () => {
   if (!confirm("Remove all stations and settings, and start with the defaults?")) return;
   keepInputs = false;
   clearWorkspace();
+  stopJob();
+  await clearCoverages();
   location.reload();
 };
 
@@ -2102,6 +2256,7 @@ $("cancel").onclick = () => {
   auto = false;
   stopJob();
   renderCoverage(); // keep what is finished, the next run continues from it
+  if (coverageMap?.unsaved) storeCoverage();
   $("mapNote").textContent = "Coverage cancelled";
 };
 window.addEventListener("resize", drawProfile);
@@ -2307,3 +2462,4 @@ initMarquee($("footer"), $("footerTrack"));
 past = new History(snapshot());
 showHistory();
 openSharedPage();
+restoreCoverage();

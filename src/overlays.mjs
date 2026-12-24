@@ -4,7 +4,7 @@ import {
   CANOPY_SIZE,
   CANOPY_Z,
   importedHeight,
-} from "./obstacles.mjs?v=beams";
+} from "./obstacles.mjs?v=places";
 
 // Canopy height in metres and its color.
 export const canopyRamp = [

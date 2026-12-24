@@ -1135,7 +1135,7 @@ summary::-webkit-details-marker {
 #profile {
   display: block;
   width: 100%;
-  height: clamp(90px, 12vh, 140px);
+  height: clamp(120px, 15vh, 170px);
   border: 1px solid var(--edge);
   border-radius: var(--radius);
   background: #111923;
