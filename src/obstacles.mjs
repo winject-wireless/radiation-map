@@ -1,5 +1,5 @@
 import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=beams";
-import { decodeBuildings } from "./mvt.mjs?v=beams";
+import { decodeBuildings } from "./mvt.mjs?v=places";
 import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=beams";
 import { TileStore } from "./tiles.mjs?v=beams";
 
@@ -234,9 +234,8 @@ export function groundTiles(tiles, { surface, trees, canopy }) {
 }
 
 let buildingUrl;
-// OpenStreetMap buildings from OpenFreeMap vector tiles (OpenMapTiles schema).
-// render_height is the tagged height, levels x 3.66 m, or 5 m when unknown.
-async function fetchBuildings(z, x, y) {
+// One OpenFreeMap vector tile (OpenMapTiles schema) as bytes, or null where there is none.
+export async function openFreeMapTile(z, x, y) {
   buildingUrl ??= fetch("https://tiles.openfreemap.org/planet", {
     signal: AbortSignal.timeout(15000),
   })
@@ -256,7 +255,13 @@ async function fetchBuildings(z, x, y) {
   const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
   if (response.status === 404 || response.status === 204) return null;
   if (!response.ok) throw Error("OpenFreeMap HTTP " + response.status);
-  return buildingTile(decodeBuildings(await response.arrayBuffer()));
+  return response.arrayBuffer();
+}
+// OpenStreetMap buildings. render_height is the tagged height, levels x 3.66 m, or 5 m
+// when unknown.
+async function fetchBuildings(z, x, y) {
+  const bytes = await openFreeMapTile(z, x, y);
+  return bytes && buildingTile(decodeBuildings(bytes));
 }
 // Meta / WRI CHMv2, 95th percentile canopy height in 9.55 m cells, in metres.
 // The public bucket sends no CORS headers, so a TiTiler server reads it for us.

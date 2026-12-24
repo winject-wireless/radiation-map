@@ -82,20 +82,19 @@ function polygons(commands) {
   }
   return out;
 }
-// Returns one { value, rings } per polygon of a layer. value is the attribute named key,
-// undefined without one. Rings are flat x, y lists in tile units of 4096.
-export function decodePolygons(buffer, layerName, key) {
-  const out = [];
+// Calls visit(type, commands, attribute, extent) for each feature of a layer. type is 1 for
+// points, 2 for lines and 3 for polygons; attribute(key) is that tag of the feature.
+function features(buffer, layerName, visit) {
   each(new Uint8Array(buffer), (field, layer) => {
     if (field !== 3) return;
     let name = "",
       extent = 4096;
-    const features = [],
+    const list = [],
       keys = [],
       values = [];
     each(layer, (f, v) => {
       if (f === 1) name = text(v);
-      else if (f === 2) features.push(v);
+      else if (f === 2) list.push(v);
       else if (f === 3) keys.push(text(v));
       else if (f === 4) values.push(v);
       else if (f === 5) extent = v;
@@ -110,7 +109,7 @@ export function decodePolygons(buffer, layerName, key) {
       });
       return n;
     };
-    for (const feature of features) {
+    for (const feature of list) {
       let tags = [],
         type = 0,
         commands = [];
@@ -119,16 +118,46 @@ export function decodePolygons(buffer, layerName, key) {
         else if (f === 3) type = v;
         else if (f === 4) commands = packed(v);
       });
-      if (type !== 3) continue;
-      let value;
-      for (let i = 0; i + 1 < tags.length; i += 2)
-        if (keys[tags[i]] === key) value = scalar(values[tags[i + 1]]);
-      for (const rings of polygons(commands)) {
-        if (extent !== 4096)
-          for (const r of rings)
-            for (let i = 0; i < r.length; i++) r[i] = (r[i] * 4096) / extent;
-        out.push({ value, rings });
-      }
+      const attribute = (key) => {
+        for (let i = 0; i + 1 < tags.length; i += 2)
+          if (keys[tags[i]] === key) return scalar(values[tags[i + 1]]);
+      };
+      visit(type, commands, attribute, extent);
+    }
+  });
+}
+// Returns one { value, rings } per polygon of a layer. value is the attribute named key,
+// undefined without one. Rings are flat x, y lists in tile units of 4096.
+export function decodePolygons(buffer, layerName, key) {
+  const out = [];
+  features(buffer, layerName, (type, commands, attribute, extent) => {
+    if (type !== 3) return;
+    const value = attribute(key);
+    for (const rings of polygons(commands)) {
+      if (extent !== 4096)
+        for (const r of rings)
+          for (let i = 0; i < r.length; i++) r[i] = (r[i] * 4096) / extent;
+      out.push({ value, rings });
+    }
+  });
+  return out;
+}
+// Returns { x, y, ...attributes } per point of a layer, x and y in tile units of 4096.
+// keys names the attributes to read; missing ones are undefined.
+export function decodePoints(buffer, layerName, keys) {
+  const out = [];
+  features(buffer, layerName, (type, commands, attribute, extent) => {
+    if (type !== 1) return;
+    let x = 0,
+      y = 0;
+    for (let i = 1; i + 1 < commands.length; i += 2) {
+      x += zigzag(commands[i]);
+      y += zigzag(commands[i + 1]);
+      out.push({
+        ...Object.fromEntries(keys.map((k) => [k, attribute(k)])),
+        x: (x * 4096) / extent,
+        y: (y * 4096) / extent,
+      });
     }
   });
   return out;

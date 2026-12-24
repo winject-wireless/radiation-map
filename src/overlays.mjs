@@ -3,7 +3,7 @@ import {
   CANOPY_SIZE,
   CANOPY_Z,
   importedHeight,
-} from "./obstacles.mjs?v=beams";
+} from "./obstacles.mjs?v=places";
 
 export const ramps = {
   elevation: [
