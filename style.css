@@ -31,7 +31,7 @@
   --tool: 30px; /* map toolbar buttons */
   --radius: 7px;
 }
-@media (max-width: 660px) {
+@media (max-width: 660px), (max-width: 1024px) and (orientation: portrait) {
   :root {
     --fs: 14px;
     --fs-h: 15px;
@@ -944,7 +944,21 @@ summary::-webkit-details-marker {
 }
 
 /* Link analysis: flat on a wide screen, the map gets the height. */
-@media (min-width: 661px) {
+.fold::before {
+  content: "";
+  display: block;
+  margin: auto;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: var(--ic-down) center / contain no-repeat;
+  mask: var(--ic-down) center / contain no-repeat;
+}
+.fold[aria-expanded="false"]::before {
+  -webkit-mask-image: var(--ic-up);
+  mask-image: var(--ic-up);
+}
+@media (min-width: 661px) and (orientation: landscape), (width > 1024px) {
   .results.tabpanel {
     gap: var(--s2);
     padding-block: var(--s2) 10px;
@@ -971,12 +985,20 @@ summary::-webkit-details-marker {
     color: var(--text);
     border-bottom-color: var(--blue);
   }
+  .lowertabs .fold {
+    margin-left: auto;
+    width: 44px;
+  }
+  body[data-lower-open="false"] .lowertabs button {
+    border-bottom-color: transparent;
+  }
+  body[data-lower-open="false"] .results.tabpanel,
   body[data-lower="link"] #panel-terrain,
   body[data-lower="terrain"] #panel-link {
     display: none;
   }
 }
-@media (max-width: 660px) {
+@media (max-width: 660px), (max-width: 1024px) and (orientation: portrait) {
   .lowertabs {
     display: none;
   }
@@ -1221,8 +1243,8 @@ summary::-webkit-details-marker {
   }
 }
 
-/* Phone: the map on top, the panels below it as tabs that fold away. */
-@media (max-width: 660px) {
+/* Phones and portrait tablets: the map on top, the panels below it as tabs that fold away. */
+@media (max-width: 660px), (max-width: 1024px) and (orientation: portrait) {
   .version,
   header > a {
     display: none;
@@ -1274,20 +1296,6 @@ summary::-webkit-details-marker {
   }
   .tabbar .fold {
     flex: 0 0 44px;
-  }
-  .tabbar .fold::before {
-    content: "";
-    display: block;
-    margin: auto;
-    width: 20px;
-    height: 20px;
-    background: currentColor;
-    -webkit-mask: var(--ic-down) center / contain no-repeat;
-    mask: var(--ic-down) center / contain no-repeat;
-  }
-  body[data-sheet="closed"] .tabbar .fold::before {
-    -webkit-mask-image: var(--ic-up);
-    mask-image: var(--ic-up);
   }
   /* The terrain tab has the panel to itself. */
   #profile {
