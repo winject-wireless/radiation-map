@@ -20,9 +20,13 @@ import {
   registerOverlays,
   installOverlays,
   elevationAt,
-  ramps,
+  viewHeights,
+  setElevationColors,
+  canopyRamp,
   canopyBounds,
-} from "./overlays.mjs?v=beams";
+} from "./overlays.mjs?v=colors";
+import { FULL_SCALE, MIN_SPAN, autoLimits, scaleLabels } from "./elevation.mjs?v=colors";
+import { gradient, packedColors } from "./colors.mjs?v=colors";
 import {
   CoveragePool,
   gpuWorkers,
@@ -1297,6 +1301,7 @@ function installLayers() {
 }
 function applyToggles() {
   syncSurfaces();
+  updateAutoLimits();
   setVisibility("terrain-shade", $("shade").checked);
   setVisibility("elevation-contours", $("contours").checked);
   setVisibility("elevation-labels", $("contours").checked);
@@ -1421,6 +1426,7 @@ function initMap() {
     };
     updateDownload();
     map.on("moveend", updateDownload);
+    map.on("moveend", updateAutoLimits);
     map.on("mousemove", inspectSurface);
     map.on("click", inspectSurface);
     map.on("zoom", zoomStatus);
@@ -1505,20 +1511,6 @@ function addCoverage(data) {
   } catch (e) {
     $("mapNote").textContent = "Coverage layer: " + e.message;
   }
-}
-function palette(value, min, max, invert = false) {
-  let t = clamp((value - min) / (max - min), 0, 1);
-  if (invert) t = 1 - t;
-  let colors = [
-      [113, 48, 160],
-      [228, 96, 91],
-      [251, 210, 111],
-      [91, 218, 157],
-    ],
-    p = t * 3,
-    i = Math.min(2, Math.floor(p)),
-    u = p - i;
-  return colors[i].map((v, j) => Math.round(v + (colors[i + 1][j] - v) * u));
 }
 // Zoom 14 tiles around the area. Listing more blocks the page for seconds, and a run loads
 // only the 128 closest ones anyway.
@@ -1641,18 +1633,15 @@ function renderCoverage() {
   }
   $("scaleError").hidden = true;
   const threshold = rssi ? $("rssiThreshold").valueAsNumber : NaN;
-  // Packed RGBA for 256 steps, so a pixel is one array write.
-  const colors = new Uint32Array(256),
-    bytes = new Uint8Array(colors.buffer);
-  for (let i = 0; i < 256; i++)
-    bytes.set([...palette(i, 0, 255, metric === "loss"), 255], 4 * i);
+  const palette = $("coverageColors").value,
+    colors = packedColors(palette, 256, metric === "loss");
   const drawn = coverageMap.render(
     (chunk, k, scale) => {
       const v = value(chunk, k, scale);
       if (v < threshold) return 0;
       return colors[Math.round(clamp((v - min) / (max - min), 0, 1) * 255)];
     },
-    [metric, min, max, threshold, atOrigin, atCandidate].join(),
+    [metric, palette, min, max, threshold, atOrigin, atCandidate].join(),
   );
   if (!drawn) return;
   const { pixels, width, height, bounds, changed } = drawn;
@@ -1680,8 +1669,10 @@ function renderCoverage() {
   $("legendTitle").textContent = title;
   $("legendMin").textContent = min + " " + unit;
   $("legendMax").textContent = max + " " + unit;
-  $("legend").querySelector(".gradient").style.transform =
-    metric === "loss" ? "scaleX(-1)" : "";
+  Object.assign($("legend").querySelector(".gradient").style, {
+    backgroundImage: gradient(palette),
+    transform: metric === "loss" ? "scaleX(-1)" : "",
+  });
 }
 function updateScaleControls() {
   $("rssiScale").hidden = !["in", "out"].includes($("metric").value);
@@ -1706,7 +1697,7 @@ for (const el of document.querySelectorAll("input,select")) {
 // Inputs with a fixed id, except stations, imported files and the ArcGIS key.
 const SETTINGS = [
     ...["metric", "radius", "levels", "gridMin", "gridMax"],
-    ...["rssiMin", "rssiMax", "rssiThreshold"],
+    ...["coverageColors", "rssiMin", "rssiMax", "rssiThreshold"],
     ...["useBuildings", "useTrees", "canopyServer", "frequency", "model", "step", "kfactor"],
   ],
   // How the map looks. Not part of undo.
@@ -1714,6 +1705,7 @@ const SETTINGS = [
     ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "coverageAlpha"],
     ...["beams", "beamsAlpha", "beamsEdge"],
     ...["elevation", "elevationAlpha", "vegetation", "vegetationAlpha"],
+    ...["elevationColors", "elevationLimits", "elevationMin", "elevationMax"],
   ],
   FIELDS = [...SETTINGS, ...DISPLAY],
   // A link leaves the canopy server out: it can be a private one, and a link must not send
@@ -2256,7 +2248,7 @@ for (const id of ["radius", "gridMin", "gridMax", "levels"])
     coverageScales();
     refreshCoverage();
   };
-$("metric").onchange = renderCoverage; // all displays come from the same results
+$("metric").onchange = $("coverageColors").onchange = renderCoverage; // all displays come from the same results
 coverageScales();
 $("run").onclick = runCoverage;
 $("clear").onclick = clearCoverage;
@@ -2356,7 +2348,51 @@ $("clearCanopy").onclick = () => {
   obstaclesChanged();
 };
 
+let viewLimits = null, // [min, max] for the map view, null before the first ones
+  limitsMode = $("elevationLimits").value,
+  limitsRun = 0,
+  paintedElevation = "";
+// Heights that divide the colors, or null for invalid manual limits.
+function elevationScale() {
+  const mode = $("elevationLimits").value;
+  if (mode === "auto") return viewLimits ?? FULL_SCALE;
+  if (mode === "full") return FULL_SCALE;
+  const limits = [$("elevationMin").valueAsNumber, $("elevationMax").valueAsNumber];
+  return limits[1] - limits[0] >= MIN_SPAN ? limits : null;
+}
+function showElevationColors() {
+  limitsMode = $("elevationLimits").value;
+  $("elevationRange").hidden = limitsMode !== "manual";
+  const palette = $("elevationColors").value;
+  let scale = elevationScale();
+  $("elevationError").hidden = !!scale;
+  if (!scale) {
+    if (paintedElevation) return; // keep the last valid colors
+    scale = FULL_SCALE;
+  }
+  const key = [palette, scale].join();
+  if (key === paintedElevation) return;
+  paintedElevation = key;
+  showScale("elevation", gradient(palette), scaleLabels(scale));
+  setElevationColors(map, scale, palette);
+}
+async function updateAutoLimits() {
+  const run = ++limitsRun;
+  if (!map || !$("elevation").checked || $("elevationLimits").value !== "auto") return;
+  const limits = autoLimits(await viewHeights(map));
+  if (run !== limitsRun || !limits) return;
+  viewLimits = limits;
+  showElevationColors();
+}
+function showScale(id, background, labels) {
+  const scale = $(id + "Scale");
+  scale.style.backgroundImage = background;
+  scale.replaceChildren(
+    ...labels.map((text) => Object.assign(document.createElement("span"), { textContent: text })),
+  );
+}
 function syncSurfaces() {
+  showElevationColors();
   for (const id of ["elevation", "vegetation"]) {
     setVisibility(id, $(id).checked);
     if (map?.getLayer(id))
@@ -2375,31 +2411,47 @@ function refreshTrees() {
   installOverlays(map, obstacles.canopy);
   syncSurfaces();
 }
+let inspected = 0;
 function inspectSurface({ lngLat }) {
   if (!$("surfaceTools").open) return;
   if ($("elevation").checked) {
-    const h = elevationAt(lngLat);
-    $("elevationValue").textContent = Number.isFinite(h) ? f(h) + " m" : "—";
+    const id = ++inspected;
+    elevationAt(lngLat, map.getZoom()).then((h) => {
+      if (id === inspected && $("elevation").checked)
+        $("elevationValue").textContent = Number.isFinite(h) ? f(h) + " m" : "—";
+    });
   }
   if ($("vegetation").checked) {
     const h = obstacles.treeHeightAt({ lon: lngLat.lng, lat: lngLat.lat });
     $("vegetationValue").textContent = h > 0 ? f(h) + " m" : "—";
   }
 }
-for (const [id, ramp] of Object.entries(ramps)) {
-  const scale = $(id + "Scale");
-  scale.style.backgroundImage =
-    "linear-gradient(to right," +
-    ramp.map(([, r, g, b]) => "rgb(" + [r, g, b].join(",") + ")").join(",") +
-    ")";
-  for (const [h] of ramp) {
-    const label = document.createElement("span");
-    label.textContent = h + (h === ramp.at(-1)[0] ? "+ m" : "");
-    scale.append(label);
-  }
-  $(id).onchange = syncSurfaces;
+showScale(
+  "vegetation",
+  "linear-gradient(to right," + canopyRamp.map(([, ...c]) => `rgb(${c.join()})`).join() + ")",
+  canopyRamp.map(([h], i) => h + (i === canopyRamp.length - 1 ? "+ m" : "")),
+);
+for (const id of ["elevation", "vegetation"]) {
+  $(id).onchange = () => {
+    syncSurfaces();
+    updateAutoLimits();
+  };
   $(id + "Alpha").oninput = syncSurfaces;
 }
+$("elevationColors").onchange = showElevationColors;
+$("elevationLimits").onchange = () => {
+  // Manual limits start from the automatic ones, to keep a view while the map moves.
+  if ($("elevationLimits").value === "manual" && limitsMode === "auto" && viewLimits)
+    [$("elevationMin").value, $("elevationMax").value] = viewLimits;
+  showElevationColors();
+  updateAutoLimits();
+};
+for (const id of ["elevationMin", "elevationMax"])
+  $(id).onchange = () => {
+    normalizeNumber(id);
+    showElevationColors();
+  };
+showElevationColors();
 $("openTrees").onclick = () => $("canopy").click();
 $("fitTrees").onclick = () => {
   if (obstacles.canopy && map)

@@ -1,28 +1,19 @@
-import { TILE_ENDPOINT, decodeElevation } from "./terrain.mjs?v=beams";
+import { Terrain, tilePosition } from "./terrain.mjs?v=beams";
+import { FULL_SCALE, heightPainter } from "./elevation.mjs?v=colors";
 import {
   CANOPY_SIZE,
   CANOPY_Z,
   importedHeight,
 } from "./obstacles.mjs?v=places";
 
-export const ramps = {
-  elevation: [
-    [0, 36, 91, 156],
-    [20, 69, 176, 193],
-    [100, 136, 202, 117],
-    [300, 238, 210, 110],
-    [1000, 194, 124, 68],
-    [3000, 151, 101, 115],
-    [6000, 255, 255, 255],
-  ],
-  vegetation: [
-    [0, 217, 247, 126],
-    [5, 117, 210, 74],
-    [15, 19, 165, 86],
-    [30, 0, 104, 75],
-    [50, 0, 50, 51],
-  ],
-};
+// Canopy height in metres and its color.
+export const canopyRamp = [
+  [0, 217, 247, 126],
+  [5, 117, 210, 74],
+  [15, 19, 165, 86],
+  [30, 0, 104, 75],
+  [50, 0, 50, 51],
+];
 export function paintPixel(dst, i, h, ramp) {
   if (!Number.isFinite(h)) {
     dst[i + 3] = 0;
@@ -62,7 +53,7 @@ export function treePixels(dst, tile, z, x, y, size) {
           Math.floor((top + row) * scale) * CANOPY_SIZE +
             Math.floor((left + col) * scale)
         ];
-      if (h > 0) paintPixel(dst, 4 * (row * size + col), h, ramps.vegetation);
+      if (h > 0) paintPixel(dst, 4 * (row * size + col), h, canopyRamp);
     }
 }
 export function canopyPixels(dst, r, z, x, y, size) {
@@ -73,67 +64,90 @@ export function canopyPixels(dst, r, z, x, y, size) {
       const h = importedHeight((x + (col + 0.5) / size) / n, v, r);
       if (Number.isNaN(h)) continue;
       const i = 4 * (row * size + col);
-      if (h > 0) paintPixel(dst, i, h, ramps.vegetation);
+      if (h > 0) paintPixel(dst, i, h, canopyRamp);
       else dst.fill(0, i, i + 4);
     }
   }
 }
-const demTiles = new Map();
-export function elevationAt({ lat, lng }) {
-  for (let z = 12; z >= 0; z--) {
-    const n = 2 ** z,
-      x = ((lng + 180) / 360) * n,
-      y = ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n;
-    const data = demTiles.get(z + "/" + Math.floor(x) + "/" + Math.floor(y));
-    if (data)
-      return data[Math.floor((y % 1) * 512) * 512 + Math.floor((x % 1) * 512)];
+const ELEVATION_TILES = ["rfheight://elevation/{z}/{x}/{y}"],
+  ELEVATION_Z = 12;
+// Tiles of the map layer. The link calculation has its own cache, so that moving the map does
+// not push its tiles out.
+const dem = new Terrain();
+// Zoom of the elevation tiles that the map shows.
+const elevationZoom = (zoom) => Math.max(0, Math.min(ELEVATION_Z, Math.round(zoom)));
+// Heights at places { lng, lat } in the tiles of one zoom, NaN where there is none.
+async function heightsAt(places, z) {
+  const at = places.map(({ lng, lat }) => tilePosition({ lon: lng, lat }, z)),
+    tiles = new Map(at.map(({ x, y }) => [Math.floor(x) + "/" + Math.floor(y), null]));
+  await Promise.all(
+    [...tiles.keys()].map(async (key) => tiles.set(key, await dem.load(...key.split("/").map(Number), z))),
+  );
+  return at.map(({ x, y }) => {
+    const tile = tiles.get(Math.floor(x) + "/" + Math.floor(y));
+    return tile ? tile[Math.floor((y % 1) * 512) * 512 + Math.floor((x % 1) * 512)] : NaN;
+  });
+}
+export const elevationAt = async (place, zoom) => (await heightsAt([place], elevationZoom(zoom)))[0];
+// Heights on a grid over the visible part of the map.
+export async function viewHeights(map, grid = 64, maxTiles = 24) {
+  const { clientWidth, clientHeight } = map.getContainer(),
+    places = [];
+  for (let i = 0; i < grid * grid; i++) {
+    // On the plane at the height of the map center. map.unproject() would read the picture back
+    // from the graphics card for each point while 3D terrain is on.
+    const place = map.transform.screenPointToLocation({
+      x: (((i % grid) + 0.5) / grid) * clientWidth,
+      y: ((Math.floor(i / grid) + 0.5) / grid) * clientHeight,
+    });
+    if (Math.abs(place.lng) < 180 && Math.abs(place.lat) < 85) places.push(place);
   }
-  return NaN;
+  let z = elevationZoom(map.getZoom());
+  const count = () =>
+    new Set(
+      places.map(({ lng, lat }) => {
+        const { x, y } = tilePosition({ lon: lng, lat }, z);
+        return Math.floor(x) + "/" + Math.floor(y);
+      }),
+    ).size;
+  while (z > 0 && count() > maxTiles) z--;
+  return heightsAt(places, z);
+}
+let paintHeight = heightPainter(FULL_SCALE, "terrain");
+// Sets the colors of the elevation layer. The tiles on the map stay until they are painted again.
+export function setElevationColors(map, scale, palette) {
+  paintHeight = heightPainter(scale, palette);
+  map?.getSource("elevation")?.setTiles(ELEVATION_TILES);
 }
 export function registerOverlays(lib, obstacles) {
   lib.addProtocol("rfheight", async ({ url }, { signal }) => {
     const [name, z, x, y] = url.slice("rfheight://".length).split("/");
     const size = 512;
+    if (name === "elevation") {
+      const heights = await dem.load(+x, +y, +z);
+      signal.throwIfAborted();
+      if (!heights) throw Error("Elevation tile unavailable");
+      const img = new ImageData(size, size),
+        pixels = new Uint32Array(img.data.buffer);
+      // With the colors of now: they can have changed while the tile was loading.
+      for (let i = 0; i < pixels.length; i++) pixels[i] = paintHeight(heights[i]);
+      return { data: await createImageBitmap(img) };
+    }
     const c = document.createElement("canvas");
     c.width = c.height = size;
     const ctx = c.getContext("2d", { willReadFrequently: true });
-    let img;
-    if (name === "elevation") {
-      const src = TILE_ENDPOINT.replace("{z}", z)
-        .replace("{x}", x)
-        .replace("{y}", y);
-      const res = await fetch(src, { signal });
-      if (!res.ok) throw Error("DEM tile HTTP " + res.status);
-      const bitmap = await createImageBitmap(await res.blob(), {
-        colorSpaceConversion: "none",
+    const img = ctx.createImageData(size, size);
+    const up = Math.max(0, z - CANOPY_Z);
+    // A failed tile must not hide an import that covers the same place.
+    const tile = await obstacles.stores.trees
+      .load(z - up, x >> up, y >> up)
+      .catch((e) => {
+        if (!obstacles.canopy) throw e;
       });
-      ctx.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      signal.throwIfAborted();
-      img = ctx.getImageData(0, 0, size, size);
-      const d = img.data,
-        heights = new Float32Array(size * size);
-      for (let i = 0; i < d.length; i += 4) {
-        const h = d[i + 3] ? decodeElevation(d[i], d[i + 1], d[i + 2]) : NaN;
-        heights[i / 4] = h;
-        paintPixel(d, i, h, ramps.elevation);
-      }
-      demTiles.set([z, x, y].join("/"), heights);
-      if (demTiles.size > 32) demTiles.delete(demTiles.keys().next().value);
-    } else {
-      img = ctx.createImageData(size, size);
-      const up = Math.max(0, z - CANOPY_Z);
-      // A failed tile must not hide an import that covers the same place.
-      const tile = await obstacles.stores.trees
-        .load(z - up, x >> up, y >> up)
-        .catch((e) => {
-          if (!obstacles.canopy) throw e;
-        });
-      signal.throwIfAborted();
-      if (tile) treePixels(img.data, tile, +z, +x, +y, size);
-      if (obstacles.canopy)
-        canopyPixels(img.data, obstacles.canopy, +z, +x, +y, size);
-    }
+    signal.throwIfAborted();
+    if (tile) treePixels(img.data, tile, +z, +x, +y, size);
+    if (obstacles.canopy)
+      canopyPixels(img.data, obstacles.canopy, +z, +x, +y, size);
     ctx.putImageData(img, 0, 0);
     const blob = await new Promise((resolve) => c.toBlob(resolve));
     signal.throwIfAborted();
@@ -148,10 +162,10 @@ export function installOverlays(map, canopy) {
     if (map.getSource(name)) continue;
     map.addSource(name, {
       type: "raster",
-      tiles: ["rfheight://" + name + "/{z}/{x}/{y}"],
+      tiles: trees ? ["rfheight://vegetation/{z}/{x}/{y}"] : ELEVATION_TILES,
       tileSize: 512,
       // An import can be finer than the canopy tiles.
-      maxzoom: trees ? (canopy ? 18 : CANOPY_Z) : 12,
+      maxzoom: trees ? (canopy ? 18 : CANOPY_Z) : ELEVATION_Z,
       ...(trees
         ? {
             minzoom: 8, // files are zoom 7, coarser views would need several per tile

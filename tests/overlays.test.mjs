@@ -6,8 +6,6 @@ import {
   metaTile,
   canopyBounds,
   canopyPixels,
-  ramps,
-  paintPixel,
 } from "../src/overlays.mjs";
 
 test("World Imagery uses public Y/X tiles without credentials and retains credit", async () => {
@@ -78,11 +76,4 @@ test("Canopy tiles preserve north-up orientation and transparent gaps", () => {
     north: half,
   });
   assert.ok(Math.abs(bounds[3] - 85.051129) < 0.00001);
-});
-test("Elevation colors keep sea level visible and missing pixels transparent", () => {
-  const d = new Uint8ClampedArray(4);
-  paintPixel(d, 0, 0, ramps.elevation);
-  assert.deepEqual([...d], [36, 91, 156, 255]);
-  paintPixel(d, 0, NaN, ramps.elevation);
-  assert.equal(d[3], 0);
 });
