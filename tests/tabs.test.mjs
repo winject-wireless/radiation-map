@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pressTab, readTabState } from "../src/tabs.mjs";
+import { pressTab, readLower, readTabState } from "../src/tabs.mjs";
 
 test("tab state falls back to the first tab, open", () => {
   for (const text of [null, "", "{", '{"tab":"nope"}', "42"])
@@ -17,4 +17,9 @@ test("another tab opens, the open tab folds, a folded tab opens", () => {
 
 test("the terrain profile has a tab of its own", () => {
   assert.deepEqual(readTabState('{"tab":"terrain","open":true}'), { tab: "terrain", open: true });
+});
+
+test("the area under the map on wide screens shows the link unless told otherwise", () => {
+  assert.equal(readLower("terrain"), "terrain");
+  for (const text of [null, "", "points", "{"]) assert.equal(readLower(text), "link");
 });

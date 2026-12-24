@@ -947,10 +947,36 @@ summary::-webkit-details-marker {
     gap: var(--s2);
     padding-block: var(--s2) 10px;
   }
-  /* The terrain follows the link cards as one block. */
-  #panel-terrain {
-    border-top: 0;
-    padding-top: 0;
+  /* The link cards and the terrain profile take turns, so the profile can be tall. */
+  .lowertabs {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--s1);
+    padding: 0 var(--pad);
+    border-top: 1px solid var(--edge);
+    background: var(--bar);
+  }
+  .lowertabs button {
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+  }
+  .lowertabs button[aria-selected="true"] {
+    color: var(--text);
+    border-bottom-color: var(--blue);
+  }
+  body[data-lower="link"] #panel-terrain,
+  body[data-lower="terrain"] #panel-link {
+    display: none;
+  }
+}
+@media (max-width: 660px) {
+  .lowertabs {
+    display: none;
   }
 }
 .results {
@@ -1140,7 +1166,7 @@ summary::-webkit-details-marker {
 #profile {
   display: block;
   width: 100%;
-  height: clamp(150px, 20vh, 220px);
+  height: clamp(200px, 34vh, 420px);
   border: 1px solid var(--edge);
   border-radius: var(--radius);
   background: #111923;

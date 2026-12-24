@@ -64,3 +64,42 @@ export function initTabs(onChange = () => {}) {
   };
   apply();
 }
+
+// Wide screens: the link cards and the terrain profile share the area under the map, one at
+// a time, so the profile can be tall. Phones use the tabs above instead.
+const LOWER = "radiation-map-lower";
+export const LOWER_TABS = ["link", "terrain"];
+export const readLower = (text) => (LOWER_TABS.includes(text) ? text : LOWER_TABS[0]);
+export function initLowerTabs(onChange = () => {}) {
+  let tab;
+  try {
+    tab = readLower(localStorage.getItem(LOWER));
+  } catch {
+    tab = LOWER_TABS[0];
+  }
+  const buttons = [...document.querySelectorAll("#lowertabs [data-lower]")];
+  const apply = () => {
+    document.body.dataset.lower = tab;
+    for (const b of buttons) {
+      b.setAttribute("aria-selected", String(b.dataset.lower === tab));
+      b.tabIndex = b.dataset.lower === tab ? 0 : -1;
+    }
+    try {
+      localStorage.setItem(LOWER, tab);
+    } catch {}
+    onChange(tab);
+  };
+  for (const b of buttons)
+    b.onclick = () => {
+      tab = b.dataset.lower;
+      apply();
+    };
+  document.getElementById("lowertabs").onkeydown = (e) => {
+    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!d) return;
+    tab = LOWER_TABS[(LOWER_TABS.indexOf(tab) + d + LOWER_TABS.length) % LOWER_TABS.length];
+    apply();
+    document.getElementById("lower-" + tab).focus();
+  };
+  apply();
+}

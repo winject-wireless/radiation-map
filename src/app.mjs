@@ -45,7 +45,7 @@ import {
 } from "./obstacles.mjs?v=places";
 import { Completion } from "./completion.mjs?v=beams";
 import { loadPlaces, stretches, stretchAt } from "./places.mjs?v=places";
-import { initTabs } from "./tabs.mjs?v=terrain";
+import { initTabs, initLowerTabs } from "./tabs.mjs?v=lower";
 import { watchUpdates } from "./update.mjs?v=update";
 const obstacles = new Obstacles();
 import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=beams";
@@ -1939,6 +1939,7 @@ stationInputs();
 initInsets(document.querySelector("header .brand"));
 // A panel that was hidden has no width yet: draw the profile once it shows.
 initTabs(() => requestAnimationFrame(drawProfile));
+initLowerTabs(() => requestAnimationFrame(() => { map?.resize(); drawProfile(); }));
 // A new deploy while this page stays open: offer the reload, never force it.
 watchUpdates((reload) => {
   const bar = document.createElement("div"),
