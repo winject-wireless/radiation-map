@@ -26,7 +26,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=share" />
+    <link rel="stylesheet" href="./style.css?v=colors" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -35,7 +35,7 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=share"></script>
+    <script type="module" src="./src/app.mjs?v=colors"></script>
   </head>
   <body>
     <header>
@@ -79,14 +79,6 @@
             >Origin<select autocomplete="off" id="origin">
               </select></label><label title="Candidate settings: the radio simulated at each grid point">Candidate<select autocomplete="off" id="candidate">
             </select></label></div
-          ><label
-            >Display<select autocomplete="off" id="metric">
-              <option value="min">Bidirectional · minimum margin</option>
-              <option value="out">Origin → candidate RSSI</option>
-              <option value="in">Candidate → origin RSSI</option>
-              <option value="loss">Path loss (origin frequency)</option>
-              <option value="quality">Coverage quality</option>
-            </select></label
           >
           <div class="fieldrow">
             <label
@@ -105,8 +97,6 @@
           </div>
           <small id="gridHint" class="hint"></small>
 
-
-          <div id="rssiScale" hidden><div class="fieldrow scale"><label>Min (dBm)<input autocomplete="off" id="rssiMin" type="number" value="-100"></label><label>Max (dBm)<input autocomplete="off" id="rssiMax" type="number" value="-40"></label><label>Hide below (dBm)<input autocomplete="off" id="rssiThreshold" type="number" placeholder="Off"></label></div><span id="scaleError" hidden>Minimum must be below maximum.</span></div>
           <div class="actions"><div class="buttons">
             <button class="primary" id="run">Calculate coverage</button
             ><button id="clear">Clear</button>
@@ -176,6 +166,27 @@
               <summary title="Coverage" aria-label="Coverage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.5 4.5a10.6 10.6 0 0 0 0 15M19.5 4.5a10.6 10.6 0 0 1 0 15"/></svg></summary>
               <div class="surface-panel">
                 <label class="check"><input autocomplete="off" id="coverageVisible" type="checkbox" checked>Coverage</label>
+                <label class="stacked">Display<select autocomplete="off" id="metric">
+                  <option value="min">Bidirectional · minimum margin</option>
+                  <option value="out">Origin → candidate RSSI</option>
+                  <option value="in">Candidate → origin RSSI</option>
+                  <option value="loss">Path loss (origin frequency)</option>
+                  <option value="quality">Coverage quality</option>
+                </select></label>
+                <label>Colors<select autocomplete="off" id="coverageColors">
+                  <option value="signal">Signal</option>
+                  <option value="rainbow">Rainbow</option>
+                  <option value="viridis">Viridis</option>
+                  <option value="gray">Gray</option>
+                </select></label>
+                <div id="rssiScale" hidden>
+                  <div class="fieldrow scale">
+                    <label class="stacked">Min (dBm)<input autocomplete="off" id="rssiMin" type="number" value="-100"></label>
+                    <label class="stacked">Max (dBm)<input autocomplete="off" id="rssiMax" type="number" value="-40"></label>
+                    <label class="stacked">Hide below (dBm)<input autocomplete="off" id="rssiThreshold" type="number" placeholder="Off"></label>
+                  </div>
+                  <span class="scaleError" id="scaleError" hidden>Minimum must be below maximum.</span>
+                </div>
                 <label>Opacity<input autocomplete="off" id="coverageAlpha" type="range" min="0" max="100" value="68"><output id="coverageOpacity"></output></label>
               </div>
             </details>
@@ -193,6 +204,24 @@
               <div class="surface-panel">
                 <label class="check"><input autocomplete="off" id="elevation" type="checkbox">Elevation <output id="elevationValue"></output></label>
                 <div class="heightScale" id="elevationScale"></div>
+                <label>Colors<select autocomplete="off" id="elevationColors">
+                  <option value="terrain">Terrain</option>
+                  <option value="rainbow">Rainbow</option>
+                  <option value="viridis">Viridis</option>
+                  <option value="gray">Gray</option>
+                </select></label>
+                <label title="Auto follows the map: the colors cover the middle 96 % of the heights in view. Changing from Auto to Manual keeps its limits.">Limits<select autocomplete="off" id="elevationLimits">
+                  <option value="full">Full · 0 to 6000 m</option>
+                  <option value="auto">Auto · map view</option>
+                  <option value="manual">Manual</option>
+                </select></label>
+                <div id="elevationRange" hidden>
+                  <div class="fieldrow">
+                    <label class="stacked">Min (m)<input autocomplete="off" id="elevationMin" type="number" min="-12000" max="9000" step="any" value="0"></label>
+                    <label class="stacked">Max (m)<input autocomplete="off" id="elevationMax" type="number" min="-12000" max="9000" step="any" value="50"></label>
+                  </div>
+                  <span class="scaleError" id="elevationError" hidden>Maximum must be at least 0.5 m above minimum.</span>
+                </div>
                 <label>Opacity<input autocomplete="off" id="elevationAlpha" type="range" min="0" max="100" value="58"></label>
                 <label class="check"><input autocomplete="off" id="vegetation" type="checkbox" checked>Meta canopy <output id="vegetationValue"></output></label>
                 <div class="heightScale" id="vegetationScale"></div>

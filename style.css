@@ -517,11 +517,12 @@ section.tabpanel {
 
 /* Coverage and propagation */
 #rssiScale,
+#elevationRange,
 .actions {
   display: grid;
   gap: var(--s2);
 }
-#scaleError {
+.scaleError {
   font-size: var(--fs-s);
   color: var(--red);
 }
@@ -724,6 +725,11 @@ summary::-webkit-details-marker {
   align-items: center;
   gap: 12px;
 }
+.surface-panel label.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s1);
+}
 .surface-panel output {
   margin-left: auto;
   color: #80e5c5;
@@ -789,7 +795,6 @@ summary::-webkit-details-marker {
 .gradient {
   margin: 6px 0 4px;
   height: 6px;
-  background: linear-gradient(90deg, #7130a0, #e4605b, #fbd26f, #5bda9d);
   border-radius: 3px;
 }
 .legend-scale {

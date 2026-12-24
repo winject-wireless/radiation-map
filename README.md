@@ -59,7 +59,7 @@ Coverage is calculated where it matters for the link:
 - Set the finest grid, the coarsest grid and the number of levels. The cell sizes between the limits are chosen in equal ratios, rounded to whole multiples of the finest grid so that cells line up. The sizes used are shown below the fields. Levels that would get the same size are merged.
 - Results are kept while only the candidate moves, unless the beam of the origin follows it. This adds the new area and calculates only cells that are new or get a finer grid. A result is never replaced by a coarser one.
 - Moving the origin, or changing the radius, the finest or coarsest grid, the levels, heights, power, gains, beams, frequency, the propagation settings or the obstacle layers, or moving a station that the beam of the origin or candidate follows, removes the earlier results and starts again. After Cancel they are removed too, but nothing is calculated until the next run.
-- The Coverage quality display shows the grid behind each cell: 100 % is the finest, 50 % has cells twice as wide. Changing the display does not calculate anything.
+- The Coverage quality display shows the grid behind each cell: 100 % is the finest, 50 % has cells twice as wide. Changing the display does not calculate anything. The display, its colors and the RSSI limits are under the coverage button in the map toolbar.
 
 Coverage runs in cancellable module workers: one per core but one, up to 32, as many as the copies of the loaded tiles fit in 512 MB per GB of memory the browser reports, or 2 GB where it reports none. The tiles are copied to every worker, as sharing them needs cross-origin isolation, which GitHub Pages cannot set. Flat tiles, like open sea, take the memory of one. Each worker gets chunks of cells that take it about a quarter of a second, and has the next one waiting. While a run goes on, only new cells are painted, and the map takes the picture without encoding it.
 
@@ -100,7 +100,15 @@ The number of cells has no limit, but each one needs about 40 bytes in the page 
 
 ## Height layers and imagery
 
-Open **Height layers** on the map to display Mapterhorn elevation and canopy height together or separately. Each layer has its own opacity and metre scale. Move the pointer or tap with the panel open to inspect values. Elevation uses the visible Terrarium tile up to z12. At wider views the map may show coarser samples than the RF engine. Transparent canopy pixels indicate zero or missing height. Visibility changes affect only the map. Use **Buildings & vegetation** to include or exclude data in the RF calculation. Canopy is drawn from map zoom 8.
+Open **Height layers** on the map to display Mapterhorn elevation and canopy height together or separately. Each layer has its own opacity and metre scale. Elevation also has a choice of colors and limits:
+
+- **Full** is a fixed scale from 0 to 6000 m with more colors for low ground.
+- **Auto** follows the map view. The colors cover the middle 96 % of the heights on the screen, at least 2 m, and change when the map stops moving. Zoom in on flat ground to see small differences.
+- **Manual** uses your own limits, at least 0.5 m apart. Changing from Auto to Manual keeps the automatic ones. Heights outside the limits have the color of the nearest limit.
+
+The Rainbow colors show the smallest steps. The elevation samples are about 19 m apart at the equator (z12) in steps of 0.5 m, and coarser at wider views. Where the source is GLO-30, differences of a metre or two can be noise, trees or roofs rather than ground.
+
+Move the pointer or tap with the panel open to inspect values. Elevation uses the visible Terrarium tile up to z12. At wider views the map may show coarser samples than the RF engine. Transparent canopy pixels indicate zero or missing height. Visibility changes affect only the map. Use **Buildings & vegetation** to include or exclude data in the RF calculation. Canopy is drawn from map zoom 8.
 
 To import 1 m canopy data, center the map on the area of interest, use **Download Meta tile at map center** and import the downloaded TIFF. [Meta/WRI canopy data](https://datasets.wri.org/datasets/meta-tree-canopy-height) uses a zoom-9 quadkey in the v1 AWS archive. A single tile can be hundreds of megabytes. Availability varies. One local window is active at a time. Reimport after panning to read another window.
 
