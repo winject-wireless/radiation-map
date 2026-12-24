@@ -1,10 +1,10 @@
-import { Terrain, tilePosition } from "./terrain.mjs?v=beams";
+import { Terrain, tilePosition } from "./terrain.mjs?v=gain";
 import { FULL_SCALE, heightPainter } from "./elevation.mjs?v=colors";
 import {
   CANOPY_SIZE,
   CANOPY_Z,
   importedHeight,
-} from "./obstacles.mjs?v=places";
+} from "./obstacles.mjs?v=gain";
 
 // Canopy height in metres and its color.
 export const canopyRamp = [

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {R,aim,beamLoss,elevation,bearing,deg,fspl,link,profilePoints,distance} from '../src/rf.mjs';
+import {R,aim,antennaGain,directivity,eirp,receiveGain,beamLoss,elevation,bearing,deg,fspl,link,profilePoints,distance} from '../src/rf.mjs';
 import {knifeLoss} from '../src/diffraction.mjs';
 import {tilePosition,decodeElevation} from '../src/terrain.mjs';
 const a={lat:9.65,lon:123.85,agl:30,txPower:29,gain:2,lnaGain:0,freq:915,sensitivity:-120};
@@ -105,4 +105,32 @@ test("A following antenna turns in azimuth only or in both axes", () => {
   assert.ok(other.tilt < 0);
   // No direction at the same place, the entered angles stay.
   assert.deepEqual(turn({ both: true, at: { ...s, z: 0 } }), { azimuth: 10, tilt: 20 });
+});
+test("The gain of a directional antenna follows from its beamwidths", () => {
+  const close = (value, expected, by) => assert.ok(Math.abs(value - expected) < by, `${value} ${expected}`);
+  close(directivity({ beamH: 0, beamV: 0 }), 0, 1e-4);
+  // A narrow Gaussian beam has a solid angle of pi / (4 ln 2) x its half-power widths. The
+  // pattern uses 12 dB per squared width, 0.3 % more than ln 2 does.
+  const narrow = (h, v) => 10 * Math.log10((4 * Math.PI * 1.2 * Math.LN10) / Math.PI / ((h * v) * (Math.PI / 180) ** 2));
+  for (const [h, v] of [[0.1, 0.1], [1, 3], [10, 5]]) close(directivity({ beamH: h, beamV: v }), narrow(h, v), 0.02);
+  // The whole sphere in the frame of the antenna, with the loss that links use.
+  for (const [beamH, beamV] of [[30, 30], [0, 10], [120, 15], [360, 180], [60, 0]]) {
+    let power = 0;
+    const s = { lat: 0, lon: 0, azimuth: 0, tilt: 0, beamH, beamV },
+      n = 180;
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < 2 * n; j++) {
+        const el = ((i + 0.5) / n - 0.5) * 180,
+          az = ((j + 0.5) / n) * Math.PI,
+          to = { lat: 1e-3 * Math.cos(az), lon: 1e-3 * Math.sin(az) };
+        const loss = beamLoss(s, to, el);
+        if (loss < 30) power += 10 ** (-loss / 10) * Math.cos((el * Math.PI) / 180) * (Math.PI / n) ** 2;
+      }
+    close(directivity(s), 10 * Math.log10((4 * Math.PI) / power), 0.03);
+  }
+  // Entered gain for isotropic only, and the derived one for sending and receiving.
+  const beam = { ...a, antenna: "directional", beamH: 30, beamV: 20, gain: 2, lnaGain: 5 };
+  assert.equal(antennaGain({ ...beam, antenna: "isotropic" }), 2);
+  assert.equal(eirp(beam), 29 + directivity(beam));
+  assert.equal(receiveGain(beam), directivity(beam) + 5);
 });

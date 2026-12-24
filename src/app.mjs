@@ -1,4 +1,4 @@
-import { BeamLayer, signalRange, stem } from "./beams.mjs?v=stem";
+import { BeamLayer, signalRange, stem } from "./beams.mjs?v=gain";
 import * as views from "./profile-view.mjs?v=profile";
 import { initInsets } from "./insets.mjs?v=insets";
 import { initMarquee } from "./marquee.mjs?v=marquee";
@@ -8,13 +8,13 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=kept";
+} from "./coverage-map.mjs?v=gain";
 import {
   clearCoverages,
   dropCoverage,
   findCoverage,
   keepCoverage,
-} from "./coverage-store.mjs?v=kept";
+} from "./coverage-store.mjs?v=gain";
 import {
   metaTile,
   registerOverlays,
@@ -24,7 +24,7 @@ import {
   setElevationColors,
   canopyRamp,
   canopyBounds,
-} from "./overlays.mjs?v=colors";
+} from "./overlays.mjs?v=gain";
 import { FULL_SCALE, MIN_SPAN, autoLimits, scaleLabels } from "./elevation.mjs?v=colors";
 import { gradient, packedColors } from "./colors.mjs?v=colors";
 import {
@@ -42,9 +42,9 @@ import {
   loadCanopy,
   groundTiles,
   obstructionSampler,
-} from "./obstacles.mjs?v=places";
+} from "./obstacles.mjs?v=gain";
 import { Completion } from "./completion.mjs?v=beams";
-import { loadPlaces, stretches, stretchAt } from "./places.mjs?v=places";
+import { loadPlaces, stretches, stretchAt } from "./places.mjs?v=gain";
 import { initTabs, initLowerTabs } from "./tabs.mjs?v=tablet";
 import { watchUpdates } from "./update.mjs?v=update";
 const obstacles = new Obstacles();
@@ -58,17 +58,18 @@ import {
   bearing,
   profilePoints,
   link,
+  antennaGain,
   eirp,
   receiveGain,
   hasBeam,
   clamp,
-} from "./rf.mjs?v=beams";
+} from "./rf.mjs?v=gain";
 import {
   Terrain,
   TILE_ENDPOINT,
   mercator,
   terrainSampler,
-} from "./terrain.mjs?v=beams";
+} from "./terrain.mjs?v=gain";
 import {
   cleanStations,
   cleanView,
@@ -388,7 +389,7 @@ function appendStation(i) {
   <button class="pin" id="pin${i}" title="Pin point ${name} on map" aria-label="Pin point ${name}" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button>
   <button class="pin" id="duplicate${i}" title="Add a station with the settings of ${name}" aria-label="Duplicate ${name}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9"/></svg></button>${i > 1 ? `<button class="pin danger" id="remove${i}" title="Remove ${name}" aria-label="Remove ${name}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L18 7M9 7V4.5h6V7"/></svg></button>` : ""}</div>
   <details><summary>Radio settings</summary><div class="station-body"><div class="fieldrow"><label>Reference<select autocomplete="off" data-radio="${i}" data-key="reference"><option>AGL</option><option>AMSL</option></select></label>${inputs(heightFields)}</div>
-  <fieldset><legend>Antenna</legend><div class="fieldrow"><label title="Isotropic: the full gain in every direction. Directional: a beam with a width and a direction.">Type<select autocomplete="off" data-radio="${i}" data-key="antenna"><option value="isotropic">Isotropic</option><option value="directional">Directional</option></select></label>${inputs(gainFields)}</div>
+  <fieldset><legend>Antenna</legend><div class="fieldrow"><label title="Isotropic: the full gain in every direction. Directional: a beam with a width and a direction, and the gain that follows from it.">Type<select autocomplete="off" data-radio="${i}" data-key="antenna"><option value="isotropic">Isotropic</option><option value="directional">Directional</option></select></label>${inputs(gainFields)}</div>
   <div class="directional"><div class="fieldrow">${inputs(beamFields)}</div>
   <div class="fieldrow follow"><label title="Keeps this antenna aimed at another station">Follow station<select autocomplete="off" data-radio="${i}" data-key="follow"></select></label><label>Follow with<select autocomplete="off" data-radio="${i}" data-key="followAxes"><option value="both">Both axes</option><option value="azimuth">Azimuth only</option></select></label></div>
   <div class="fieldrow">${inputs(aimFields)}</div></div></fieldset>
@@ -408,6 +409,14 @@ function appendStation(i) {
   if (map && !markers[i]) addMarker(i);
 }
 function updateBudget(i) {
+  // Read-only with the gain of the pattern for a directional antenna. The entered one is kept.
+  const field = document.querySelector(`[data-radio="${i}"][data-key="gain"]`),
+    derived = stations[i].antenna === "directional";
+  field.disabled = derived;
+  field.value = derived ? +antennaGain(stations[i]).toFixed(1) : stations[i].gain;
+  field.closest("label").title = derived
+    ? "Peak gain of the pattern with these beamwidths, without losses"
+    : "Gain in every direction";
   $("eirp" + i).textContent = "EIRP " + f(eirp(stations[i])) + " dBm";
   $("receiveGain" + i).textContent = "Gain " + f(receiveGain(stations[i])) + " dB";
 }
@@ -1878,7 +1887,7 @@ async function runCoverage() {
       began = performance.now(),
       mine = new CoveragePool(
         () =>
-          new Worker(new URL("./coverage-worker.mjs?v=marked", import.meta.url), {
+          new Worker(new URL("./coverage-worker.mjs?v=gain", import.meta.url), {
             type: "module",
           }),
         count,

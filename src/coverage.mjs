@@ -4,7 +4,7 @@ import {
   link,
   interpolate,
   R,
-} from "./rf.mjs?v=beams";
+} from "./rf.mjs?v=gain";
 import {
   RAY,
   RESULT,
@@ -13,10 +13,10 @@ import {
   refractivity,
   treeReach,
 } from "./diffraction.mjs?v=beams";
-import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=beams";
-import { MAX_CELLS, PATH, TRACE, WORLD } from "./coverage-gpu.mjs?v=marked";
-import { mercator, unproject } from "./terrain.mjs?v=beams";
-import { obstructionSampler } from "./obstacles.mjs?v=places";
+import { BLOCKED, INCOMPLETE, MISSING, VALID } from "./coverage-map.mjs?v=gain";
+import { MAX_CELLS, PATH, TRACE, WORLD } from "./coverage-gpu.mjs?v=gain";
+import { mercator, unproject } from "./terrain.mjs?v=gain";
+import { obstructionSampler } from "./obstacles.mjs?v=gain";
 
 const BATCH = 4096, // cells
   MAX_SEGMENTS = 4096, // same limit as the point link profile

@@ -2,8 +2,8 @@
 // model as the links (patternLoss in rf.mjs). The surface is where the signal falls to a chosen
 // level in free space: the distance there is in proportion to the field strength, so the size
 // depends on the EIRP and the frequency and the shape only on the antenna.
-import { C, R, deg, patternLoss, rad } from "./rf.mjs?v=beams";
-import { mercator } from "./terrain.mjs?v=beams";
+import { C, R, deg, patternLoss, rad } from "./rf.mjs?v=gain";
+import { mercator } from "./terrain.mjs?v=gain";
 
 const FLOOR = Math.sqrt(30 / 12) * 1.02, // beamwidths from the axis to the 30 dB limit
   INNER = 22, // steps from the axis to that limit

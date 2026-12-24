@@ -1,6 +1,6 @@
 import { decodePoints } from "./mvt.mjs?v=places";
-import { mercator, unproject } from "./terrain.mjs?v=beams";
-import { openFreeMapTile } from "./obstacles.mjs?v=places";
+import { mercator, unproject } from "./terrain.mjs?v=gain";
+import { openFreeMapTile } from "./obstacles.mjs?v=gain";
 import { TileStore } from "./tiles.mjs?v=beams";
 
 // Names of places from OpenStreetMap through OpenFreeMap (OpenMapTiles "place" layer). A

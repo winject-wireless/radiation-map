@@ -111,14 +111,49 @@ export function patternLoss({ beamH, beamV }, h, v) {
   const part = (angle, width) => (width ? 12 * (angle / width) ** 2 : 0);
   return Math.min(30, part(h, beamH) + part(v, beamV));
 }
-// Radiated power towards the antenna peak, in dBm. gain is the peak gain of the one
-// antenna a station has, in dBi, the same for TX and RX.
+// Peak gain in dBi of the pattern above without losses: the power of an isotropic antenna over
+// the same power gathered in the beam. Integrates one quarter of the sphere, the others are the
+// same. h is already scaled by the cosine of v, so dh dv is the solid angle. The 30 dB limit
+// stands for unknown side lobes and is left out: as real power in all directions it would keep
+// every narrow beam below 30 dBi.
+export function directivity({ beamH, beamV }) {
+  const N = 400,
+    reach = (width, limit) => (width ? Math.min(limit, width * 2.5) : limit), // to -75 dB
+    power = (angle, width) => (width ? 10 ** (-1.2 * (angle / width) ** 2) : 1),
+    integral = (width, limit) => {
+      const step = reach(width, limit) / N;
+      let sum = 0;
+      for (let i = 0; i < N; i++) sum += power((i + 0.5) * step, width);
+      return sum * step;
+    },
+    dv = reach(beamV, 90) / N;
+  let sum = 0;
+  for (let i = 0; i < N; i++) {
+    const v = (i + 0.5) * dv;
+    sum += power(v, beamV) * integral(beamH, 180 * Math.cos(rad(v))) * dv;
+  }
+  return 10 * Math.log10(Math.PI / (sum * rad(1) ** 2));
+}
+const derived = []; // the last patterns, because coverage asks for the same ones in every cell
+// Peak gain in dBi of the one antenna a station has, the same for TX and RX. A directional
+// antenna has the gain of its pattern, others the entered one.
+export function antennaGain(s) {
+  if (s.antenna !== "directional") return s.gain;
+  let found = derived.find((p) => p.beamH === s.beamH && p.beamV === s.beamV);
+  if (!found) {
+    found = { beamH: s.beamH, beamV: s.beamV, gain: directivity(s) };
+    derived.unshift(found);
+    derived.length = Math.min(derived.length, 16);
+  }
+  return found.gain;
+}
+// Radiated power towards the antenna peak, in dBm.
 export function eirp(s) {
-  return s.txPower + s.gain;
+  return s.txPower + antennaGain(s);
 }
 // Gain in dB from the air to the receiver input: antenna, then LNA.
 export function receiveGain(s) {
-  return s.gain + s.lnaGain;
+  return antennaGain(s) + s.lnaGain;
 }
 function geometry(profile, a, b, k) {
   const d = profile.at(-1).d;

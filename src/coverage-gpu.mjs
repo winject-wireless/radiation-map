@@ -1,8 +1,8 @@
 // Traces the paths of coverage cells on the GPU: samples terrain, buildings and trees, and
 // reduces each profile. The same as pathTracer() in coverage.mjs with reduceProfiles() in
 // diffraction.mjs, keep them in step. coverage.mjs compares both before it trusts a GPU.
-import { mercator } from "./terrain.mjs?v=beams";
-import { BUILDING_Z, CANOPY_Z } from "./obstacles.mjs?v=places";
+import { mercator } from "./terrain.mjs?v=gain";
+import { BUILDING_Z, CANOPY_Z } from "./obstacles.mjs?v=gain";
 import { SURFACE_Z } from "./surface.mjs?v=beams";
 import { RESULT } from "./diffraction.mjs?v=beams";
 

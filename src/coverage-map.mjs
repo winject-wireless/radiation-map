@@ -1,5 +1,5 @@
-import { R, interpolate } from "./rf.mjs?v=beams";
-import { mercator, unproject } from "./terrain.mjs?v=beams";
+import { R, interpolate } from "./rf.mjs?v=gain";
+import { mercator, unproject } from "./terrain.mjs?v=gain";
 
 const CIRCLE = 1.2, // outer circle radius relative to the inner semi-major axis
   CHUNK = 64,
