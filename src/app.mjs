@@ -8,7 +8,13 @@ import {
   coverageShape,
   gridLevels,
   quality,
-} from "./coverage-map.mjs?v=beams";
+} from "./coverage-map.mjs?v=kept";
+import {
+  clearCoverages,
+  dropCoverage,
+  findCoverage,
+  keepCoverage,
+} from "./coverage-store.mjs?v=kept";
 import {
   metaTile,
   registerOverlays,
@@ -1456,10 +1462,39 @@ function removeRaster() {
   if (map?.getLayer("coverage-raster")) map.removeLayer("coverage-raster");
   if (map?.getSource("coverage-raster")) map.removeSource("coverage-raster");
 }
+// Keeps the results for the next visit. An imported canopy is not kept, so results with it
+// could not be used.
+async function storeCoverage() {
+  const map = coverageMap;
+  if (!map?.extent || canopyId) return;
+  const { unsaved } = map;
+  map.unsaved = false;
+  const kept = await keepCoverage(map.key, map, unsaved);
+  if (!kept && unsaved && map === coverageMap && !pool)
+    $("computeStatus").textContent += " · not kept for a reload";
+}
+// Coverage of the last visit, if it was made from the same inputs.
+async function restoreCoverage() {
+  const key = coverageKey(),
+    id = job,
+    data = await findCoverage(key);
+  // The user was faster.
+  if (!data || coverageMap || id !== job || key !== coverageKey()) return;
+  coverageMap = CoverageMap.from(data);
+  coverageMap.key = key;
+  renderCoverage();
+  const b = stations[+$("candidate").value],
+    complete = data.finished.startsWith([b.lat, b.lon, coverageRadius(), ""].join());
+  // Not continued by itself: a run too large for the device would end the page again and again.
+  auto = complete && saved.live === true;
+  $("computeStatus").textContent = "Coverage kept from " + new Date(data.time).toLocaleString();
+  $("mapNote").textContent = complete ? "" : "Coverage is unfinished. Calculate continues it.";
+}
 function clearCoverage() {
   auto = false;
   stopJob();
   removeRaster();
+  dropCoverage(coverageKey());
   $("mapNote").textContent = HINT;
 }
 function renderCoverage() {
@@ -1651,6 +1686,7 @@ async function runCoverage() {
   function fail(message) {
     if (id !== job) return;
     stopJob();
+    if (coverageMap?.unsaved) storeCoverage();
     $("mapNote").textContent = message;
   }
   try {
@@ -1711,6 +1747,7 @@ async function runCoverage() {
           performance.now() - began,
         );
       stopJob();
+      storeCoverage();
       $("mapNote").textContent = "";
     };
     if (!total && !target.extent)
@@ -1756,6 +1793,7 @@ async function runCoverage() {
         const { scale } = passes[pass],
           size = result.state.length;
         target.merge(passes[pass], start, result);
+        target.unsaved = true;
         left[pass] -= size;
         // Show each finished level, and long ones on the way.
         const now = performance.now();
@@ -2024,7 +2062,11 @@ function saveWorkspace(to = stores()) {
     typing.focus({ preventScroll: true });
   }
   const state = inputs(FIELDS);
-  Object.assign(state, { fields: { ...saved.fields, ...state.fields }, view: mapView() });
+  Object.assign(state, {
+    fields: { ...saved.fields, ...state.fields },
+    view: mapView(),
+    live: auto, // coverage follows changes
+  });
   writeWorkspace(state, to);
 }
 let keepInputs = true;
@@ -2035,17 +2077,23 @@ window.addEventListener("pagehide", (e) => {
     saveWorkspace(
       document.visibilityState === "hidden" ? stores(["sessionStorage"]) : stores(),
     );
+    if (coverageMap?.unsaved) storeCoverage(); // the finished part of a run
   }
   if (!e.persisted) stopJob();
 });
 // Mobile browsers can close a page in the background without another event.
 document.addEventListener("visibilitychange", () => {
-  if (keepInputs && document.visibilityState === "hidden") saveWorkspace();
+  if (keepInputs && document.visibilityState === "hidden") {
+    saveWorkspace();
+    if (coverageMap?.unsaved) storeCoverage();
+  }
 });
-$("reset").onclick = () => {
+$("reset").onclick = async () => {
   if (!confirm("Remove all stations and settings, and start with the defaults?")) return;
   keepInputs = false;
   clearWorkspace();
+  stopJob();
+  await clearCoverages();
   location.reload();
 };
 
@@ -2110,6 +2158,7 @@ $("cancel").onclick = () => {
   auto = false;
   stopJob();
   renderCoverage(); // keep what is finished, the next run continues from it
+  if (coverageMap?.unsaved) storeCoverage();
   $("mapNote").textContent = "Coverage cancelled";
 };
 window.addEventListener("resize", drawProfile);
@@ -2255,3 +2304,4 @@ initMarquee($("footer"), $("footerTrack"));
 past = new History(snapshot());
 showHistory();
 openSharedPage();
+restoreCoverage();

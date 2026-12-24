@@ -167,6 +167,39 @@ export class CoverageMap {
     this.frame = null; // the same with the cells of the last plan
     this.picture = null; // see render()
   }
+  // All results as plain data for structured cloning, and back. The arrays are not copied.
+  save() {
+    const { u, v, cell, absent, finished, extent } = this;
+    let chunks = 0;
+    const cells = [...this.levels].map(([scale, all]) => {
+      chunks += all.size;
+      return [
+        scale,
+        [...all].map(([key, { x, y, state, outgoing, incoming, loss, rough }]) => [
+          key,
+          { x, y, state, outgoing, incoming, loss, rough },
+        ]),
+      ];
+    });
+    return {
+      ...{ u, v, cell, absent, finished, extent, cells },
+      bytes: chunks * CHUNK * CHUNK * 17, // a state and four 32-bit numbers per cell
+    };
+  }
+  static from({ u, v, cell, absent, finished, extent, cells }) {
+    const map = Object.create(CoverageMap.prototype),
+      levels = new Map(
+        cells.map(([scale, all]) => [
+          scale,
+          new Map(all.map(([key, chunk]) => [key, { ...chunk, changed: true }])),
+        ]),
+      );
+    return Object.assign(map, {
+      ...{ u, v, cell, absent, finished, extent, levels },
+      frame: null,
+      picture: null,
+    });
+  }
   chunk(scale, x, y, create) {
     const key = Math.floor(x / CHUNK) + "/" + Math.floor(y / CHUNK);
     if (create && !this.levels.has(scale)) this.levels.set(scale, new Map());
