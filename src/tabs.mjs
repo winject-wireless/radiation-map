@@ -71,8 +71,10 @@ const LOWER = "radiation-map-lower";
 export const LOWER_TABS = ["link", "terrain"];
 export const readLower = (text) => (LOWER_TABS.includes(text) ? text : LOWER_TABS[0]);
 export function initLowerTabs(onChange = () => {}) {
-  let tab;
+  let tab, open = true;
+  const fold = document.getElementById("lowerFold");
   try {
+    open = localStorage.getItem(LOWER + "-open") !== "false";
     tab = readLower(localStorage.getItem(LOWER));
   } catch {
     tab = LOWER_TABS[0];
@@ -80,23 +82,32 @@ export function initLowerTabs(onChange = () => {}) {
   const buttons = [...document.querySelectorAll("#lowertabs [data-lower]")];
   const apply = () => {
     document.body.dataset.lower = tab;
+    document.body.dataset.lowerOpen = String(open);
+    fold.setAttribute("aria-expanded", String(open));
+    fold.setAttribute("aria-label", open ? "Collapse panel" : "Expand panel");
     for (const b of buttons) {
       b.setAttribute("aria-selected", String(b.dataset.lower === tab));
       b.tabIndex = b.dataset.lower === tab ? 0 : -1;
     }
     try {
       localStorage.setItem(LOWER, tab);
+      localStorage.setItem(LOWER + "-open", String(open));
     } catch {}
     onChange(tab);
   };
   for (const b of buttons)
     b.onclick = () => {
-      tab = b.dataset.lower;
+      ({ tab, open } = pressTab({ tab, open }, b.dataset.lower));
       apply();
     };
+  fold.onclick = () => {
+    open = !open;
+    apply();
+  };
   document.getElementById("lowertabs").onkeydown = (e) => {
     const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!d) return;
+    open = true;
     tab = LOWER_TABS[(LOWER_TABS.indexOf(tab) + d + LOWER_TABS.length) % LOWER_TABS.length];
     apply();
     document.getElementById("lower-" + tab).focus();

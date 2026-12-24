@@ -45,7 +45,7 @@ import {
 } from "./obstacles.mjs?v=places";
 import { Completion } from "./completion.mjs?v=beams";
 import { loadPlaces, stretches, stretchAt } from "./places.mjs?v=places";
-import { initTabs, initLowerTabs } from "./tabs.mjs?v=lower";
+import { initTabs, initLowerTabs } from "./tabs.mjs?v=tablet";
 import { watchUpdates } from "./update.mjs?v=update";
 const obstacles = new Obstacles();
 import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=beams";
@@ -509,7 +509,7 @@ function arm(i) {
   $("map").classList.toggle("pinning", i !== null);
   if (i !== null) {
     $("pinText").textContent = "Click map to place " + pointName(i);
-    if (matchMedia("(max-width:660px)").matches)
+    if (getComputedStyle($("tabbar")).display !== "none")
       $("map").scrollIntoView({ block: "center" });
   }
 }
