@@ -123,6 +123,39 @@ header a {
 .spacer {
   flex: 1;
 }
+/* Undo, redo and share, in the look of the map toolbar. */
+.history {
+  display: flex;
+  gap: var(--s1);
+}
+.history button {
+  display: grid;
+  place-items: center;
+  width: var(--tool);
+  height: var(--tool);
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+.history button:hover:enabled {
+  background: #1d344b;
+}
+.history button:disabled {
+  opacity: 0.35;
+}
+.history svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* On phones the links of the header are here instead. */
+.footer-links {
+  display: none;
+}
 .version,
 .tag {
   font-size: var(--fs-s);
@@ -1122,6 +1155,24 @@ summary::-webkit-details-marker {
   margin: 10px 0 14px;
   line-height: 1.5;
 }
+#shareDialog .buttons {
+  margin-top: var(--gap);
+}
+#shareDialog small {
+  display: block;
+  margin: var(--s2) 0 0;
+}
+#shareDialog small:empty {
+  display: none;
+}
+#loadForm {
+  margin-top: var(--pad);
+  padding-top: var(--pad);
+  border-top: 1px solid var(--edge);
+}
+#loadForm button {
+  flex: 1;
+}
 
 @media (max-width: 950px) {
   .linkcards {
@@ -1134,11 +1185,16 @@ summary::-webkit-details-marker {
 
 /* Phone: the map on top, the panels below it as tabs that fold away. */
 @media (max-width: 660px) {
-  .version {
+  .version,
+  header > a {
     display: none;
+  }
+  .footer-links {
+    display: inline;
   }
   header {
     gap: 14px;
+    padding-right: var(--s2);
   }
   main {
     display: grid;

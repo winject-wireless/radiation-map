@@ -65,7 +65,9 @@ import {
   readWorkspace,
   stores,
   writeWorkspace,
-} from "./workspace.mjs?v=beams";
+} from "./workspace.mjs?v=share";
+import { History } from "./history.mjs?v=share";
+import { decodeLink, shareLink, sharedPart } from "./share.mjs?v=share";
 const $ = (id) => document.getElementById(id),
   f = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "—"),
   terrain = new Terrain();
@@ -118,16 +120,15 @@ const rxFields = [
 ];
 // Inputs of the last visit, see saveWorkspace.
 const saved = readWorkspace(),
-  PAIRS = ["origin", "candidate", "from", "to"];
-stations.splice(
-  0,
-  Infinity,
-  ...cleanStations(saved.stations, [...stations], [
+  PAIRS = ["origin", "candidate", "from", "to"],
+  DEFAULTS = structuredClone(stations),
+  LIMITS = [
     ["lat", -85, 85],
     ["lon", -180, 180],
     ...[...heightFields, ...antennaFields, ...txFields, ...rxFields].map(([key, , min, max]) => [key, min, max]),
-  ]),
-);
+  ],
+  cleaned = (list) => cleanStations(list, structuredClone(DEFAULTS), LIMITS);
+stations.splice(0, Infinity, ...cleaned(saved.stations));
 let map,
   markers = [],
   lastResult = null,
@@ -437,16 +438,22 @@ function removeStation(i) {
   if (chosen.slice(2).includes(removed)) resetResult("Updating link…");
   schedule(affectsCoverage);
 }
-function stationInputs() {
+// Cards and lists of all stations. pairs has the chosen index for each list.
+function buildStations(pairs) {
+  for (const id of PAIRS) $(id).replaceChildren();
+  $("stations").replaceChildren();
   stations.forEach((_, i) => appendStation(i));
   $("candidate").value = $("to").value = "1";
   for (const id of PAIRS) {
-    const i = saved.pairs?.[id];
-    if (stations[i]) $(id).value = String(i);
+    const i = pairs?.[id];
+    if (Number.isInteger(i) && stations[i]) $(id).value = String(i);
   }
   syncPair("origin", "candidate");
   syncPair("from", "to");
   updateAntennaControls();
+}
+function stationInputs() {
+  buildStations(saved.pairs);
   if ($("from").value !== "0" || $("to").value !== "1") updateDirections();
   $("addStation").onclick = () =>
     addStation({
@@ -481,6 +488,7 @@ function cancelPin() {
   else arm(null);
 }
 function arm(i) {
+  if (unplaced) remember(); // it stays where it is now
   pin = i;
   unplaced = null;
   for (let j = 0; j < stations.length; j++)
@@ -631,6 +639,7 @@ function schedule(affectsCoverage = true, dragging = false) {
     recompute();
   }, 60);
   if (affectsCoverage) refreshCoverage(dragging);
+  if (!dragging) remember();
 }
 async function recompute() {
   const id = ++revision,
@@ -1554,26 +1563,38 @@ for (const el of document.querySelectorAll("input,select")) {
   else el.value = el.defaultValue;
 }
 // Inputs with a fixed id, except stations, imported files and the ArcGIS key.
-const FIELDS = [
-  ...["metric", "coverageAlpha", "radius", "levels", "gridMin", "gridMax"],
-  ...["rssiMin", "rssiMax", "rssiThreshold"],
-  ...["useBuildings", "useTrees", "canopyServer", "frequency", "model", "step", "kfactor"],
-  ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "beams", "beamsAlpha", "beamsEdge"],
-  ...["elevation", "elevationAlpha", "vegetation", "vegetationAlpha"],
-];
-for (const id of FIELDS) {
-  const el = $(id),
-    value = saved.fields?.[id];
-  if (el.type === "checkbox") {
-    if (typeof value === "boolean") el.checked = value;
-  } else if (typeof value !== "string") continue;
-  else if (el.tagName === "SELECT") {
-    if ([...el.options].some((o) => o.value === value)) el.value = value;
-  } else {
-    el.value = value;
-    if (el.min) normalizeNumber(id);
+const SETTINGS = [
+    ...["metric", "radius", "levels", "gridMin", "gridMax"],
+    ...["rssiMin", "rssiMax", "rssiThreshold"],
+    ...["useBuildings", "useTrees", "canopyServer", "frequency", "model", "step", "kfactor"],
+  ],
+  // How the map looks. Not part of undo.
+  DISPLAY = [
+    ...["basemap", "shade", "contours", "terrain3d", "coverageVisible", "coverageAlpha"],
+    ...["beams", "beamsAlpha", "beamsEdge"],
+    ...["elevation", "elevationAlpha", "vegetation", "vegetationAlpha"],
+  ],
+  FIELDS = [...SETTINGS, ...DISPLAY],
+  // A link leaves the canopy server out: it can be a private one, and a link must not send
+  // the map requests of whoever opens it to another server.
+  SHARED = FIELDS.filter((id) => id !== "canopyServer");
+// Puts saved values into the form. Invalid ones are skipped.
+function fillFields(values, ids) {
+  for (const id of ids) {
+    const el = $(id),
+      value = values?.[id];
+    if (el.type === "checkbox") {
+      if (typeof value === "boolean" && !el.disabled) el.checked = value;
+    } else if (typeof value !== "string") continue;
+    else if (el.tagName === "SELECT") {
+      if ([...el.options].some((o) => o.value === value)) el.value = value;
+    } else {
+      el.value = value;
+      if (el.min) normalizeNumber(id);
+    }
   }
 }
+fillFields(saved.fields, FIELDS);
 activeBasemap = $("basemap").value;
 obstacles.use = { buildings: $("useBuildings").checked, trees: $("useTrees").checked };
 applyCanopyServer();
@@ -1819,16 +1840,10 @@ for (const [a, b] of [
     }
   };
 }
-// Everything the user entered, without results and imported files.
-function saveWorkspace(to = stores()) {
-  // Take over a number still being typed. Leaving the field triggers its change event.
-  const typing = document.activeElement;
-  if (typing?.type === "number") {
-    typing.blur();
-    typing.focus({ preventScroll: true });
-  }
-  const fields = { ...saved.fields };
-  for (const id of FIELDS) {
+// What the user entered, without results and imported files. ids are the fields to include.
+function inputs(ids) {
+  const fields = {};
+  for (const id of ids) {
     const el = $(id);
     if (el.type === "checkbox") {
       if (!el.disabled) fields[id] = el.checked;
@@ -1837,20 +1852,179 @@ function saveWorkspace(to = stores()) {
   // The field shows a fixed 5 m while obstacles are used.
   if ($("step").disabled) fields.step = previousStep;
   // Esri HD needs its key again, so the next visit starts with the default map.
-  fields.basemap = activeBasemap === "esri" ? "liberty" : activeBasemap;
-  const state = {
+  if ("basemap" in fields) fields.basemap = activeBasemap === "esri" ? "liberty" : activeBasemap;
+  return {
     stations,
     pairs: Object.fromEntries(PAIRS.map((id) => [id, +$(id).value])),
     fields,
-    view: map
-      ? {
-          center: map.getCenter().toArray(),
-          zoom: map.getZoom(),
-          bearing: map.getBearing(),
-          pitch: map.getPitch(),
-        }
-      : saved.view,
   };
+}
+const mapView = () =>
+  map
+    ? {
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch(),
+      }
+    : saved.view;
+// Replaces the stations, and the fields in ids, while the app runs.
+function applyInputs(state, ids) {
+  arm(null);
+  const before = names().join(),
+    known = new Map(stations.map((s) => [s.name, s])),
+    cards = [...$("stations").children].map((card, i) => [
+      stations[i].name,
+      { open: card.querySelector("details").open, reading: $("reading" + i).textContent },
+    ]),
+    shown = new Map(cards);
+  // A station that stays is the same object, so its aim and ground elevation stay known.
+  stations.splice(
+    0,
+    Infinity,
+    ...cleaned(state.stations).map((s) => Object.assign(known.get(s.name) ?? {}, s)),
+  );
+  for (const marker of markers.splice(0)) marker?.remove();
+  $("step").disabled = false; // obstaclesChanged() sets it again
+  fillFields({ step: previousStep, ...state.fields }, ["step", ...ids]);
+  buildStations(state.pairs);
+  [...$("stations").children].forEach((card, i) => {
+    const old = shown.get(stations[i].name);
+    if (!old) return;
+    card.querySelector("details").open = old.open;
+    showReading(i, old.reading);
+  });
+  updateDirections();
+  if (names().join() !== before) resetResult("Updating link…");
+  obstacles.use = { buildings: $("useBuildings").checked, trees: $("useTrees").checked };
+  if (applyCanopyServer()) refreshTrees();
+  updateScaleControls();
+  obstaclesChanged();
+  renderCoverage(); // the results can stay while the display changes
+}
+// Undo and redo. Every change of the stations and settings is one step, a drag too.
+let past = null, // set at the end, once the form is ready
+  noting = 0;
+const snapshot = () => JSON.stringify(inputs(SETTINGS));
+// Soon, so that one action which changes several inputs is one step.
+function remember() {
+  noting ||= setTimeout(record);
+}
+function record() {
+  clearTimeout(noting);
+  noting = 0;
+  // A new station counts once it is placed.
+  if (past && !unplaced) past.record(snapshot());
+  showHistory();
+}
+function showHistory() {
+  $("undo").disabled = !past?.canUndo;
+  $("redo").disabled = !past?.canRedo;
+}
+function travel(direction) {
+  if (unplaced) {
+    cancelPin();
+    return;
+  }
+  record();
+  const state = past[direction]();
+  if (state) applyInputs(JSON.parse(state), SETTINGS);
+  showHistory();
+}
+$("undo").onclick = () => travel("undo");
+$("redo").onclick = () => travel("redo");
+document.addEventListener("change", remember);
+// Text being typed has the undo of the browser. It becomes a step when the field is left.
+let typing = false;
+document.addEventListener("input", (e) => {
+  typing = e.target.matches('input:not([type="checkbox"], [type="range"], [type="file"])');
+});
+for (const type of ["change", "focusout"]) document.addEventListener(type, () => (typing = false));
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || typing || document.querySelector("dialog[open]"))
+    return;
+  const key = e.key.toLowerCase(),
+    direction = key === "y" || (key === "z" && e.shiftKey) ? "redo" : key === "z" ? "undo" : null;
+  if (!direction) return;
+  e.preventDefault();
+  travel(direction);
+});
+// Inputs from a link. One step of undo leads back to the own ones.
+function loadLink(text) {
+  const state = decodeLink(text),
+    { view } = state;
+  record();
+  if (state.fields?.basemap === "esri") state.fields.basemap = "liberty"; // needs a key
+  applyInputs(state, SHARED);
+  const name = $("basemap").value;
+  if (!map) activeBasemap = name;
+  else if (name !== activeBasemap) {
+    basemapRevision++;
+    applyBasemap(name, basemapStyle(name));
+  }
+  applyToggles();
+  zoomStatus();
+  $("beamsAlpha").oninput();
+  $("coverageAlpha").oninput();
+  const target = cleanView(view, null);
+  if (!map) saved.view = target ?? saved.view;
+  else if (target) map.jumpTo(target);
+  else $("fit").click();
+  record();
+  $("mapNote").textContent = past.canUndo ? "Link loaded. Undo brings your own inputs back." : "Link loaded.";
+}
+// Opened with a link, or a link pasted into the address bar of the open app.
+function openSharedPage() {
+  const part = sharedPart(location.hash);
+  if (part === null) return;
+  // Without the inputs in the address, a reload continues with later changes.
+  history.replaceState(history.state, "", location.pathname + location.search);
+  try {
+    loadLink(part);
+  } catch (e) {
+    $("mapNote").textContent = e.message;
+  }
+}
+window.addEventListener("hashchange", openSharedPage);
+$("share").onclick = () => {
+  $("shareLink").value = shareLink({ ...inputs(SHARED), view: mapView() }, location.href);
+  $("loadLink").value = $("shareStatus").textContent = $("loadStatus").textContent = "";
+  $("shareSend").hidden = !navigator.share;
+  $("shareDialog").showModal();
+};
+$("shareCopy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("shareLink").value);
+    $("shareStatus").textContent = "Link copied.";
+  } catch {
+    $("shareLink").select();
+    $("shareStatus").textContent = "Select the link and copy it.";
+  }
+};
+$("shareSend").onclick = () =>
+  navigator.share({ title: "Radiation Map", url: $("shareLink").value }).catch((e) => {
+    if (e.name !== "AbortError") $("shareStatus").textContent = "Sharing failed. Copy the link instead.";
+  });
+$("shareClose").onclick = () => $("shareDialog").close();
+$("loadForm").onsubmit = (e) => {
+  e.preventDefault();
+  try {
+    loadLink($("loadLink").value);
+    $("shareDialog").close();
+  } catch (error) {
+    setText($("loadStatus"), "⚠ " + error.message);
+  }
+};
+// Keeps everything the user entered for the next visit.
+function saveWorkspace(to = stores()) {
+  // Take over a number still being typed. Leaving the field triggers its change event.
+  const typing = document.activeElement;
+  if (typing?.type === "number") {
+    typing.blur();
+    typing.focus({ preventScroll: true });
+  }
+  const state = inputs(FIELDS);
+  Object.assign(state, { fields: { ...saved.fields, ...state.fields }, view: mapView() });
   writeWorkspace(state, to);
 }
 let keepInputs = true;
@@ -1910,13 +2084,13 @@ $("beamsAlpha").oninput = () => {
   updateBeams();
 };
 showBeamOpacity();
-const showOpacity = () => ($("coverageOpacity").textContent = $("coverageAlpha").value + "%");
+const showCoverageOpacity = () => ($("coverageOpacity").textContent = $("coverageAlpha").value + "%");
 $("coverageAlpha").oninput = () => {
-  showOpacity();
+  showCoverageOpacity();
   if (map?.getLayer("coverage-raster"))
     map.setPaintProperty("coverage-raster", "raster-opacity", +$("coverageAlpha").value / 100);
 };
-showOpacity();
+showCoverageOpacity();
 for (const id of ["model", "step", "kfactor", "frequency"])
   $(id).onchange = () => {
     if (id !== "model") normalizeNumber(id);
@@ -2077,3 +2251,7 @@ $("fitTrees").onclick = () => {
     map.fitBounds(canopyBounds(obstacles.canopy), { padding: 40, maxZoom: 19 });
 };
 initMarquee($("footer"), $("footerTrack"));
+// The form is ready: undo starts here, and a link is applied on top of the own inputs.
+past = new History(snapshot());
+showHistory();
+openSharedPage();

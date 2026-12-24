@@ -26,7 +26,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./style.css?v=stem" />
+    <link rel="stylesheet" href="./style.css?v=share" />
     <script
       defer
       src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
@@ -35,13 +35,17 @@
       defer
       src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"
     ></script>
-    <script type="module" src="./src/app.mjs?v=stem"></script>
+    <script type="module" src="./src/app.mjs?v=share"></script>
   </head>
   <body>
     <header>
       <img class="brand" src="./radiation-map-logo.svg" alt="Radiation Map" />
       <span class="spacer"></span
-      ><a
+      ><div class="history">
+        <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3.5 8.5 8 13M4 8.5h10a5.75 5.75 0 0 1 0 11.5H8"/></svg></button
+        ><button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 4 4.5 4.5L16 13M20 8.5H10A5.75 5.75 0 0 0 10 20h6"/></svg></button
+        ><button id="share" title="Share or load a link" aria-label="Share or load a link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg></button>
+      </div><a
         href="https://winject-wireless.github.io/radiators/csxcad/"
         target="_blank"
         rel="noopener"
@@ -316,6 +320,27 @@
         </div>
       </form>
     </dialog>
+    <dialog id="shareDialog" class="credential-dialog">
+      <h2>Share</h2>
+      <p>
+        The link holds the stations, all settings and the map view. Coverage results, an
+        imported canopy and the canopy server are not in it. Anyone with the link can read the
+        station positions.
+      </p>
+      <label>Link<input autocomplete="off" id="shareLink" type="text" readonly /></label>
+      <div class="buttons">
+        <button class="primary" id="shareCopy" autofocus>Copy link</button
+        ><button id="shareSend" hidden>Send…</button>
+      </div>
+      <small id="shareStatus" role="status"></small>
+      <form id="loadForm">
+        <label>Load a link<input autocomplete="off" id="loadLink" type="text" spellcheck="false" required placeholder="Paste a link" /></label>
+        <small id="loadStatus" role="status"></small>
+        <div class="buttons">
+          <button type="submit">Load</button><button type="button" id="shareClose">Close</button>
+        </div>
+      </form>
+    </dialog>
     <footer id="footer">
       <div class="footer-track" id="footerTrack">
       <span id="systemStatus" role="status">Initializing</span
@@ -335,6 +360,17 @@
           target="_blank"
           rel="noopener"
           >Meta / WRI CHMv2</a
+        ></span
+      ><span class="footer-links"
+        ><a
+          href="https://winject-wireless.github.io/radiators/csxcad/"
+          target="_blank"
+          rel="noopener"
+          >Radiators ↗</a
+        >
+        ·
+        <a href="https://github.com/winject-wireless/radiation-map" target="_blank" rel="noopener"
+          >GitHub ↗</a
         ></span
       >
       </div>

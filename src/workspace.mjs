@@ -1,7 +1,7 @@
 // Inputs kept in the browser, so a reload continues where the user left. A tab reads its
 // own copy first. A new tab starts from the copy of the tab that was used last.
-const KEY = "radiation-map-inputs",
-  VERSION = 1;
+const KEY = "radiation-map-inputs";
+export const VERSION = 1; // also of the links, see share.mjs
 export const stores = (names = ["sessionStorage", "localStorage"]) =>
   names.flatMap((name) => {
     try {
