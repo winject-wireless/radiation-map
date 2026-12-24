@@ -3,7 +3,7 @@
 // the tab bar is hidden and every panel is shown, so this only sets two
 // attributes on <body> that the stylesheet reads.
 const KEY = "radiation-map-tab";
-export const TABS = ["points", "coverage", "propagation", "link"];
+export const TABS = ["points", "coverage", "propagation", "link", "terrain"];
 
 // stored = {tab, open}; anything unknown falls back to the first tab, open.
 export function readTabState(text) {

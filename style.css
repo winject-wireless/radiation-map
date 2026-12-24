@@ -947,6 +947,11 @@ summary::-webkit-details-marker {
     gap: var(--s2);
     padding-block: var(--s2) 10px;
   }
+  /* The terrain follows the link cards as one block. */
+  #panel-terrain {
+    border-top: 0;
+    padding-top: 0;
+  }
 }
 .results {
   flex-shrink: 0;
@@ -1135,7 +1140,7 @@ summary::-webkit-details-marker {
 #profile {
   display: block;
   width: 100%;
-  height: clamp(120px, 15vh, 170px);
+  height: clamp(150px, 20vh, 220px);
   border: 1px solid var(--edge);
   border-radius: var(--radius);
   background: #111923;
@@ -1256,6 +1261,10 @@ summary::-webkit-details-marker {
     -webkit-mask-image: var(--ic-up);
     mask-image: var(--ic-up);
   }
+  /* The terrain tab has the panel to itself. */
+  #profile {
+    height: clamp(160px, calc(46dvh - 104px), 420px);
+  }
   main .tabpanel {
     display: none;
     grid-row: 3;
@@ -1268,7 +1277,8 @@ summary::-webkit-details-marker {
   body[data-sheet="open"][data-tab="points"] [data-panel="points"],
   body[data-sheet="open"][data-tab="coverage"] [data-panel="coverage"],
   body[data-sheet="open"][data-tab="propagation"] [data-panel="propagation"],
-  body[data-sheet="open"][data-tab="link"] [data-panel="link"] {
+  body[data-sheet="open"][data-tab="link"] [data-panel="link"],
+  body[data-sheet="open"][data-tab="terrain"] [data-panel="terrain"] {
     display: grid;
   }
   /* The open tab already says it. */

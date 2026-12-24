@@ -14,3 +14,7 @@ test("another tab opens, the open tab folds, a folded tab opens", () => {
   assert.deepEqual(pressTab({ tab: "link", open: false }, "link"), { tab: "link", open: true });
   assert.deepEqual(pressTab({ tab: "link", open: false }, "points"), { tab: "points", open: true });
 });
+
+test("the terrain profile has a tab of its own", () => {
+  assert.deepEqual(readTabState('{"tab":"terrain","open":true}'), { tab: "terrain", open: true });
+});

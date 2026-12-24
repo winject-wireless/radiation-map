@@ -62,7 +62,8 @@
         <button role="tab" id="tab-points" data-tab="points" aria-controls="panel-points">Points</button
         ><button role="tab" id="tab-coverage" data-tab="coverage" aria-controls="panel-coverage">Coverage</button
         ><button role="tab" id="tab-propagation" data-tab="propagation" aria-controls="panel-propagation">Propagation</button
-        ><button role="tab" id="tab-link" data-tab="link" aria-controls="panel-link" title="Link and terrain">Link &amp; terrain</button
+        ><button role="tab" id="tab-link" data-tab="link" aria-controls="panel-link">Link</button
+        ><button role="tab" id="tab-terrain" data-tab="terrain" aria-controls="panel-terrain" title="Terrain profile">Terrain</button
         ><button id="tabFold" class="fold" aria-label="Collapse panel" aria-expanded="true"></button>
       </nav>
       <aside class="settings">
@@ -292,6 +293,8 @@
               <div id="ground" class="meta">Terrain —</div>
             </article>
           </div>
+        </div>
+        <div class="results tabpanel" id="panel-terrain" role="tabpanel" aria-labelledby="tab-terrain" data-panel="terrain">
           <div class="profile-header">
             <button id="profileToggle" aria-expanded="true">
               Terrain profile<span class="ic ic-chev" aria-hidden="true"></span>

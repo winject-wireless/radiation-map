@@ -45,7 +45,7 @@ import {
 } from "./obstacles.mjs?v=places";
 import { Completion } from "./completion.mjs?v=beams";
 import { loadPlaces, stretches, stretchAt } from "./places.mjs?v=places";
-import { initTabs } from "./tabs.mjs?v=tabs";
+import { initTabs } from "./tabs.mjs?v=terrain";
 import { watchUpdates } from "./update.mjs?v=update";
 const obstacles = new Obstacles();
 import { basemapStyle, loadEsriStyle, worldImageryTile } from "./basemaps.mjs?v=beams";
