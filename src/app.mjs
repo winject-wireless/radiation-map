@@ -5,6 +5,8 @@ import { initMarquee } from "./marquee.mjs?v=marquee";
 import { setText } from "./icons.mjs?v=icons";
 import {
   CoverageMap,
+  INCOMPLETE,
+  VALID,
   coverageShape,
   gridLevels,
   quality,
@@ -286,7 +288,8 @@ function updateAntennaControls() {
   });
 }
 // Exact link with each station's own height, power and beam. result is null when
-// unavailable. Obstacles use the tiles loaded so far, wanted lists the missing ones.
+// unavailable, below lists the stations with an AMSL height under the ground. Obstacles use
+// the tiles loaded so far, wanted lists the missing ones.
 async function pointLink(i, j) {
   const opts = options(),
     missing = [],
@@ -302,7 +305,14 @@ async function pointLink(i, j) {
     x.obstacle = obstacle(u, v);
     x.roof = obstacle.roof;
   }
-  return { result: link(p, a, b, opts), wanted: [...missing, ...wanted], failed };
+  return {
+    result: link(p, a, b, opts),
+    below: [[i, a, p[0].h], [j, b, p.at(-1).h]]
+      .filter(([, s, h]) => altitude(s, h) < h)
+      .map(([at, s, h]) => ({ name: pointName(at), height: s.agl, ground: h })),
+    wanted: [...missing, ...wanted],
+    failed,
+  };
 }
 const completion = new Completion((wanted) => obstacles.load(wanted), {
   onChange: showObstacleStatus,
@@ -347,16 +357,18 @@ async function updateReadings() {
       showReading(i, "origin");
       continue;
     }
-    const show = ({ result, failed }, loading) =>
+    const show = ({ result, below, failed }, loading) =>
       showReading(
         i,
-        "← " +
-          pointName(origin) +
-          // Two models: one per line, after the name.
-          (result?.ab.itm ? "\n" : " ") +
-          (result
-            ? estimates(result.ab, "rx", "\n") + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
-            : "no data"),
+        !result && below?.length
+          ? below.map((s) => s.name).join(" and ") + " below ground"
+          : "← " +
+              pointName(origin) +
+              // Two models: one per line, after the name.
+              (result?.ab.itm ? "\n" : " ") +
+              (result
+                ? estimates(result.ab, "rx", "\n") + " dBm" + (loading ? " …" : failed.length ? " ⚠" : "")
+                : "no data"),
       );
     const noData = () => current() && show({ result: null });
     const rest = await showLink(origin, i, current, show).catch(noData);
@@ -680,9 +692,16 @@ async function recompute() {
     if (id === revision) resetResult(e.message || "Terrain unavailable");
   }
 }
-function showSelectedLink({ result, failed }, loading) {
+function showSelectedLink({ result, below, failed }, loading) {
   if (!result) {
-    resetResult("Missing elevation or station below terrain");
+    resetResult(
+      below?.length
+        ? below
+            .map((s) => `${s.name} is at ${f(s.height)} m AMSL, below its ground at ${f(s.ground)} m`)
+            .join(". ") + ". Raise it or use AGL."
+        : "Missing elevation",
+      below?.length ? "Station below ground" : undefined,
+    );
     return;
   }
   lastResult = result;
@@ -700,7 +719,7 @@ function showSelectedLink({ result, failed }, loading) {
 }
 // A line breaks between two values, not between a name, its number and its unit.
 const unbroken = (text) => text.replace(/ (?=[-+]?\d|\(\d|gain\b|dBm?\b|m\b)/g, "\u00a0");
-function resetResult(msg) {
+function resetResult(msg, ground = "Terrain unavailable") {
   lastResult = null;
   linkFailed = [];
   showObstacleStatus();
@@ -718,7 +737,7 @@ function resetResult(msg) {
   $("los").textContent = "—";
   $("los").className = "value smallvalue";
   $("clearance").textContent = "60% Fresnel clearance —";
-  $("ground").textContent = "Terrain unavailable";
+  $("ground").textContent = ground;
   drawProfile();
   updateLine();
 }
@@ -1596,7 +1615,18 @@ async function restoreCoverage() {
   // Not continued by itself: a run too large for the device would end the page again and again.
   auto = complete && saved.live === true;
   $("computeStatus").textContent = "Coverage kept from " + new Date(data.time).toLocaleString();
-  $("mapNote").textContent = complete ? "" : "Coverage is unfinished. Calculate continues it.";
+  $("mapNote").textContent = complete ? emptyCoverage() : "Coverage is unfinished. Calculate continues it.";
+}
+// Why a finished coverage shows nothing on the map, or "". Cells with the candidate antenna
+// under the ground stay transparent, and an AMSL height can be too low for the whole area.
+function emptyCoverage() {
+  for (const chunks of coverageMap.levels.values())
+    for (const { state } of chunks.values())
+      if (state.includes(VALID) || state.includes(INCOMPLETE)) return "";
+  const { name, reference, agl } = stations[+$("candidate").value];
+  return reference === "AMSL"
+    ? `No coverage: ${name} at ${f(agl)} m AMSL is below the ground everywhere here. Raise it or use AGL.`
+    : "No coverage: no elevation data here.";
 }
 function clearCoverage() {
   auto = false;
@@ -1675,7 +1705,7 @@ function renderCoverage() {
     );
   coverage = { canvas, bounds };
   addCoverage(coverage);
-  $("legend").hidden = false;
+  $("legend").hidden = !!emptyCoverage(); // the note tells why
   $("legendTitle").textContent = title;
   $("legendMin").textContent = min + " " + unit;
   $("legendMax").textContent = max + " " + unit;
@@ -1856,7 +1886,7 @@ async function runCoverage() {
         );
       stopJob();
       storeCoverage();
-      $("mapNote").textContent = "";
+      $("mapNote").textContent = emptyCoverage();
     };
     if (!total && !target.extent)
       throw Error("No grid point in this area. Use a finer grid or a larger radius.");
