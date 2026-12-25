@@ -16,7 +16,7 @@ import {
   dropCoverage,
   findCoverage,
   keepCoverage,
-} from "./coverage-store.mjs?v=gain";
+} from "./coverage-store.mjs?v=borders";
 import {
   metaTile,
   registerOverlays,
@@ -46,7 +46,7 @@ import {
   obstructionSampler,
 } from "./obstacles.mjs?v=gain";
 import { Completion } from "./completion.mjs?v=beams";
-import { loadPlaces, stretches, stretchAt } from "./places.mjs?v=gain";
+import { loadPlaces, stretches, stretchAt } from "./places.mjs?v=borders";
 import { initTabs, initLowerTabs } from "./tabs.mjs?v=tablet";
 import { watchUpdates } from "./update.mjs?v=update";
 const obstacles = new Obstacles();
@@ -838,7 +838,8 @@ async function showPlaces(points) {
     // Nearest place per sample is enough at some hundred samples.
     const stride = Math.ceil(points.length / 600),
       coarse = points.filter((_, i) => i % stride === 0 || i === points.length - 1),
-      found = stretches(coarse, await loadPlaces(points));
+      { places: near, borders } = await loadPlaces(points),
+      found = stretches(coarse, near, borders);
     if (places.key === key) places.found = found;
   } catch {
     if (places.key === key) places.found = false;

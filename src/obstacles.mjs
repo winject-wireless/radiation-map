@@ -1,5 +1,5 @@
 import { mercator, tileFinder, tilePosition, unproject } from "./terrain.mjs?v=gain";
-import { decodeBuildings } from "./mvt.mjs?v=places";
+import { decodeBuildings } from "./mvt.mjs?v=borders";
 import { SURFACE_Z, fetchSurface } from "./surface.mjs?v=beams";
 import { TileStore } from "./tiles.mjs?v=beams";
 

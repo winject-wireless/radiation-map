@@ -162,6 +162,29 @@ export function decodePoints(buffer, layerName, keys) {
   });
   return out;
 }
+// Returns { value, lines } per line feature of a layer. value is the attribute named key,
+// undefined without one. Lines are flat x, y lists in tile units of 4096.
+export function decodeLines(buffer, layerName, key) {
+  const out = [];
+  features(buffer, layerName, (type, commands, attribute, extent) => {
+    if (type !== 2) return;
+    const lines = [];
+    let x = 0,
+      y = 0;
+    for (let i = 0; i < commands.length; ) {
+      const id = commands[i] & 7;
+      let count = commands[i++] >> 3;
+      if (id === 1) lines.push([]);
+      for (; count > 0; count--) {
+        x += zigzag(commands[i++]);
+        y += zigzag(commands[i++]);
+        lines.at(-1).push((x * 4096) / extent, (y * 4096) / extent);
+      }
+    }
+    out.push({ value: attribute(key), lines });
+  });
+  return out;
+}
 export function decodeBuildings(buffer) {
   return decodePolygons(buffer, "building", "render_height").map(({ value, rings }) => ({
     height: typeof value === "number" ? value : NaN,

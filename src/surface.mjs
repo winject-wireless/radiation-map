@@ -1,4 +1,4 @@
-import { decodePolygons } from "./mvt.mjs?v=places";
+import { decodePolygons } from "./mvt.mjs?v=borders";
 
 // Same tiles as the elevation data, one mask cell per elevation pixel.
 export const SURFACE_Z = 12;

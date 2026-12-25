@@ -3,7 +3,7 @@
 //
 // Fingerprint of the files that decide the cell values. tests/coverage-store.test.mjs fails
 // with the new value after a change there, so results of an older model are not shown.
-export const MODEL = "b6c54fabb045";
+export const MODEL = "76d353e0f37a";
 export const MODEL_FILES = [
   ...["rf", "diffraction", "terrain", "tiles", "surface", "mvt", "obstacles"],
   ...["coverage", "coverage-gpu", "coverage-worker", "coverage-map"],
